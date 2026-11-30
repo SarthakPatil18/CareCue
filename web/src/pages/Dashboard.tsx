@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ApiError,
+  appendUtterance,
   askQuestion,
   confirmHandover,
   correctionCandidates,
   createDraft,
+  discardDraft,
   getHandover,
   getLatest,
   getSummary,
@@ -23,6 +25,7 @@ import {
 import { Facts } from '../components/Facts'
 import { HoldToTalk } from '../components/HoldToTalk'
 import { TextLink } from '../components/TextLink'
+import { readDesk, writeDesk, type DeskSection } from '../desk'
 import {
   blockerLabel,
   formatWhen,
@@ -32,6 +35,7 @@ import {
   recognitionLang,
   type LanguageId,
 } from '../format'
+import { routeOf } from '../nav'
 import { readSession, writeSession } from '../session'
 import { useVoice, type MicProblem } from '../useVoice'
 
@@ -39,9 +43,9 @@ type Phase = 'ready' | 'review' | 'saved'
 type SpeechField = 'transcript' | 'clarification' | 'correction' | 'question'
 
 const CATEGORY_LABEL: Record<string, string> = {
-  meals: 'Meals',
+  meals: 'Food / Meals',
   fluids: 'Fluids',
-  rest_sleep: 'Rest and sleep',
+  rest_sleep: 'Rest / Sleep',
   bathroom: 'Bathroom',
   mobility: 'Mobility',
   other: 'Other',
@@ -51,6 +55,7 @@ export function Dashboard() {
   const stored = useRef(readSession())
   const voice = useVoice()
   const draftRef = useRef<Handover | null>(null)
+  const parkedDraftRef = useRef<Handover | null>(null)
   const busyRef = useRef(false)
   const retryRef = useRef<(() => void) | null>(null)
   const transcriptRef = useRef('')
@@ -59,18 +64,30 @@ export function Dashboard() {
   const questionRef = useRef('')
   const caregiverRef = useRef<string | null>(null)
   const recipientRef = useRef<CareRecipient | null>(null)
+  const recipientsRef = useRef<CareRecipient[]>([])
+  const requestPatientRef = useRef<(patient: CareRecipient, mode?: 'push' | 'replace') => void>(() => {})
+  const chainRef = useRef(Promise.resolve())
+  const lastPhraseRef = useRef('')
+  const patientGenRef = useRef(0)
+  const pendingPhrases = useRef(0)
+  const freshTimer = useRef<number | null>(null)
   const [persist, setPersist] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<ApiError | null>(null)
   const [actionError, setActionError] = useState<ApiError | null>(null)
   const [summaryRetry, setSummaryRetry] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [placing, setPlacing] = useState(false)
   const [caregivers, setCaregivers] = useState<Caregiver[]>([])
+  const [recipients, setRecipients] = useState<CareRecipient[]>([])
+  const [section, setSection] = useState<DeskSection>(readDesk().section)
   const [caregiverId, setCaregiverId] = useState<string | null>(stored.current.caregiverId)
   const [recipient, setRecipient] = useState<CareRecipient | null>(null)
   const [latest, setLatest] = useState<Handover | null>(null)
   const [latestMissing, setLatestMissing] = useState(false)
+  const [latestLoading, setLatestLoading] = useState(false)
   const [draft, setDraft] = useState<Handover | null>(null)
+  const [parkedDraftId, setParkedDraftId] = useState<string | null>(null)
   const [summary, setSummary] = useState<Summary | null>(null)
   const [phase, setPhase] = useState<Phase>('ready')
   const [restored, setRestored] = useState(false)
@@ -84,12 +101,15 @@ export function Dashboard() {
   const [candidates, setCandidates] = useState<CorrectionCandidate[] | null>(null)
   const [answer, setAnswer] = useState<QuestionAnswer | null>(null)
   const [speechField, setSpeechField] = useState<SpeechField>('transcript')
+  const [freshCategories, setFreshCategories] = useState<Set<string>>(new Set())
+  const [pendingSwitch, setPendingSwitch] = useState<CareRecipient | null>(null)
   transcriptRef.current = transcript
   clarificationRef.current = clarificationText
   correctionRef.current = correctionText
   questionRef.current = questionText
   caregiverRef.current = caregiverId
   recipientRef.current = recipient
+  recipientsRef.current = recipients
 
   useEffect(() => {
     let active = true
@@ -98,44 +118,53 @@ export function Dashboard() {
         const [caregiverList, recipientList] = await Promise.all([listCaregivers(), listRecipients()])
         if (!active) return
         const people = caregiverList.caregivers
-        const recipients = recipientList.care_recipients
-        const asha = recipients.find((person) => person.name === 'Asha tai') ?? recipients[0] ?? null
-        const chosen = people.find((person) => person.id === stored.current.caregiverId) ?? people[0] ?? null
+        const patients = recipientList.care_recipients
+        const desk = readDesk()
+        const saved = stored.current
+        const requestedId = desk.patientId || saved.patientId
+        const chosenPatient = patients.find((person) => person.id === requestedId) ?? null
+        const preferredCaregiver =
+          people.find((person) => person.id === (desk.caregiverId || saved.caregiverId)) ?? people[0] ?? null
         setCaregivers(people)
-        setCaregiverId(chosen?.id ?? null)
-        setRecipient(asha)
-        if (!asha) {
-          setLatestMissing(true)
-        } else {
-          try {
-            const latestHandover = await getLatest(asha.id)
-            if (!active) return
-            setLatest(latestHandover)
-            setLatestMissing(false)
-          } catch (error) {
-            if (!active) return
-            const apiError = toApiError(error)
-            if (apiError.code !== 'no_confirmed_handover') throw error
-            setLatest(null)
-            setLatestMissing(true)
-          }
+        setRecipients(patients)
+        setSection(desk.section)
+        setCaregiverId(
+          chosenPatient
+            ? caregiverFor(chosenPatient, preferredCaregiver?.id ?? null)
+            : (preferredCaregiver?.id ?? null),
+        )
+        setRecipient(chosenPatient)
+        if (chosenPatient) {
+          await loadLatest(chosenPatient.id, patientGenRef.current, active)
         }
-        const draftId = stored.current.draftId
+        const draftId = saved.draftId
         if (draftId) {
           try {
             const existing = await getHandover(draftId)
             if (!active) return
             if (existing.status === 'draft') {
-              draftRef.current = existing
-              setDraft(existing)
-              setPhase('review')
-              setTranscript('')
-              setRestored(true)
-              try {
-                setSummary(await getSummary(existing.id))
-              } catch (summaryError) {
-                setActionError(toApiError(summaryError))
-                setSummaryRetry(true)
+              const owner = patients.find((person) => person.id === existing.care_recipient_id) ?? null
+              const showHere = !chosenPatient || chosenPatient.id === existing.care_recipient_id
+              if (showHere && owner) {
+                if (!chosenPatient) {
+                  setRecipient(owner)
+                  setCaregiverId(existing.caregiver_id)
+                  await loadLatest(owner.id, patientGenRef.current, active)
+                }
+                draftRef.current = existing
+                setDraft(existing)
+                setPhase('review')
+                setTranscript('')
+                setRestored(true)
+                try {
+                  setSummary(await getSummary(existing.id))
+                } catch (summaryError) {
+                  setActionError(toApiError(summaryError))
+                  setSummaryRetry(true)
+                }
+              } else {
+                parkedDraftRef.current = existing
+                setParkedDraftId(existing.id)
               }
             }
           } catch (error) {
@@ -144,7 +173,18 @@ export function Dashboard() {
             if (apiError.code !== 'not_found') setActionError(apiError)
           }
         }
-        if (active) setPersist(true)
+        if (active) {
+          setPersist(true)
+          const patientNow = chosenPatient
+          writeDesk(
+            {
+              section: desk.section,
+              caregiverId: preferredCaregiver?.id ?? null,
+              patientId: patientNow?.id ?? null,
+            },
+            'replace',
+          )
+        }
       } catch (error) {
         if (active) setLoadError(toApiError(error))
       } finally {
@@ -157,23 +197,47 @@ export function Dashboard() {
   }, [])
 
   useEffect(() => {
+    return () => {
+      if (freshTimer.current) window.clearTimeout(freshTimer.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    const onPop = () => {
+      if (routeOf(window.location.pathname) !== '/app') return
+      const desk = readDesk()
+      setSection(desk.section)
+      const patient = recipientsRef.current.find((item) => item.id === desk.patientId) ?? null
+      if (patient && patient.id !== recipientRef.current?.id) {
+        requestPatientRef.current(patient, 'replace')
+      }
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  useEffect(() => {
     if (!persist) return
     writeSession({
       caregiverId,
-      draftId: draft?.status === 'draft' ? draft.id : null,
-      unsentTranscript: phase === 'ready' ? transcript : '',
+      patientId: recipient?.id ?? null,
+      section,
+      draftId: draft?.status === 'draft' ? draft.id : parkedDraftId,
+      unsentTranscript: transcript,
       language: lang,
     })
-  }, [persist, caregiverId, draft, transcript, lang, phase])
+  }, [persist, caregiverId, recipient, section, draft, parkedDraftId, transcript, lang])
 
   function remember(handover: Handover) {
     draftRef.current = handover
     setDraft(handover)
-    setPhase('review')
+    setPhase(handover.status === 'confirmed' ? 'saved' : 'review')
   }
 
   function acceptSaved(handover: Handover) {
     draftRef.current = null
+    parkedDraftRef.current = null
+    setParkedDraftId(null)
     setDraft(null)
     setSummary(null)
     setLatest(handover)
@@ -184,6 +248,152 @@ export function Dashboard() {
     setRestored(false)
     setClarificationText('')
     setCorrectionText('')
+    lastPhraseRef.current = ''
+  }
+
+  function markFresh(categories: Set<string>) {
+    setFreshCategories(categories)
+    if (freshTimer.current) window.clearTimeout(freshTimer.current)
+    freshTimer.current = window.setTimeout(() => setFreshCategories(new Set()), 1600)
+  }
+
+  async function loadLatest(patientId: string, generation: number, active = true) {
+    setLatestLoading(true)
+    setLatest(null)
+    setLatestMissing(false)
+    try {
+      const latestHandover = await getLatest(patientId)
+      if (!active || patientGenRef.current !== generation) return
+      setLatest(latestHandover)
+      setLatestMissing(false)
+    } catch (error) {
+      if (!active || patientGenRef.current !== generation) return
+      const apiError = toApiError(error)
+      if (apiError.code === 'no_confirmed_handover') {
+        setLatest(null)
+        setLatestMissing(true)
+      } else {
+        setLatest(null)
+        setActionError(apiError)
+      }
+    } finally {
+      if (active && patientGenRef.current === generation) setLatestLoading(false)
+    }
+  }
+
+  function openPatient(patient: CareRecipient, mode: 'push' | 'replace') {
+    const generation = patientGenRef.current + 1
+    patientGenRef.current = generation
+    lastPhraseRef.current = ''
+    const caregiver = caregiverFor(patient, caregiverRef.current)
+    caregiverRef.current = caregiver
+    recipientRef.current = patient
+    setCaregiverId(caregiver)
+    setRecipient(patient)
+    setSection('patients')
+    setAnswer(null)
+    setShowAsk(false)
+    setQuestionText('')
+    setFreshCategories(new Set())
+    setTranscript('')
+    const parked = parkedDraftRef.current
+    const activeDraft = draftRef.current
+    const own =
+      [activeDraft, parked].find(
+        (item) => item && item.status === 'draft' && item.care_recipient_id === patient.id,
+      ) ?? null
+    if (own) {
+      if (parked?.id === own.id) {
+        parkedDraftRef.current = null
+        setParkedDraftId(null)
+      }
+      remember(own)
+      setRestored(true)
+      void refreshSummary(own.id).catch((error: unknown) => {
+        setActionError(toApiError(error))
+        setSummaryRetry(true)
+      })
+    } else {
+      if (activeDraft && activeDraft.status === 'draft' && activeDraft.care_recipient_id !== patient.id) {
+        parkedDraftRef.current = activeDraft
+        setParkedDraftId(activeDraft.id)
+      }
+      draftRef.current = null
+      setDraft(null)
+      setSummary(null)
+      setPhase('ready')
+      setRestored(false)
+      setShowCorrect(false)
+      setCandidates(null)
+    }
+    writeDesk({ section: 'patients', caregiverId: caregiver, patientId: patient.id }, mode)
+    void loadLatest(patient.id, generation)
+  }
+
+  function requestPatient(patient: CareRecipient, mode: 'push' | 'replace' = 'push') {
+    if (recipientRef.current?.id === patient.id) {
+      setSection('patients')
+      writeDesk(
+        { section: 'patients', caregiverId: caregiverRef.current, patientId: patient.id },
+        mode,
+      )
+      return
+    }
+    const current = draftRef.current
+    const unsent = transcriptRef.current.trim().length > 0 && recipientRef.current !== null
+    const leavingDraft = current?.status === 'draft' && current.care_recipient_id !== patient.id
+    if (leavingDraft || unsent) {
+      setPendingSwitch(patient)
+      return
+    }
+    openPatient(patient, mode)
+  }
+  requestPatientRef.current = requestPatient
+
+  function chooseSection(next: DeskSection) {
+    setSection(next)
+    writeDesk(
+      { section: next, caregiverId: caregiverRef.current, patientId: recipientRef.current?.id ?? null },
+      'push',
+    )
+  }
+
+  function keepDraft() {
+    setPendingSwitch(null)
+    writeDesk(
+      {
+        section: 'patients',
+        caregiverId: caregiverRef.current,
+        patientId: recipientRef.current?.id ?? null,
+      },
+      'replace',
+    )
+  }
+
+  async function discardAndSwitch() {
+    const next = pendingSwitch
+    setPendingSwitch(null)
+    if (!next) return
+    await chainRef.current
+    const current = draftRef.current
+    if (current?.status === 'draft') {
+      try {
+        await discardDraft(current.id)
+      } catch (error) {
+        setActionError(toApiError(error))
+        return
+      }
+      if (parkedDraftRef.current?.id === current.id) {
+        parkedDraftRef.current = null
+        setParkedDraftId(null)
+      }
+      draftRef.current = null
+      setDraft(null)
+      setSummary(null)
+      setPhase('ready')
+    }
+    setTranscript('')
+    openPatient(next, 'push')
   }
 
   async function applyFailure(error: unknown) {
@@ -203,6 +413,7 @@ export function Dashboard() {
     ) {
       try {
         const fresh = await getHandover(current.id)
+        if (fresh.care_recipient_id !== recipientRef.current?.id) return
         if (fresh.status === 'confirmed') {
           acceptSaved(fresh)
         } else {
@@ -251,43 +462,103 @@ export function Dashboard() {
     }
   }
 
+  function enqueuePhrase(raw: string) {
+    const phrase = raw.trim()
+    const key = normalizePhrase(phrase)
+    if (!key || key === lastPhraseRef.current) return
+    const patientId = recipientRef.current?.id
+    const caregiver = caregiverRef.current
+    if (!patientId || !caregiver) {
+      setActionError(
+        new ApiError(422, 'not_found', 'Choose a patient first.', 'Choose a patient first.'),
+      )
+      return
+    }
+    lastPhraseRef.current = key
+    const generation = patientGenRef.current
+    pendingPhrases.current += 1
+    setPlacing(true)
+    setActionError(null)
+    chainRef.current = chainRef.current
+      .then(async () => {
+        if (patientGenRef.current !== generation || recipientRef.current?.id !== patientId) return
+        const before = draftRef.current
+        let handover: Handover
+        let duplicate = false
+        try {
+          if (!before || before.status !== 'draft' || before.care_recipient_id !== patientId) {
+            handover = await createDraft({
+              caregiver_id: caregiver,
+              care_recipient_id: patientId,
+              transcript: phrase,
+            })
+          } else {
+            try {
+              const result = await appendUtterance(before.id, {
+                transcript: phrase,
+                expected_revision: before.revision,
+              })
+              handover = result.handover
+              duplicate = result.duplicate
+            } catch (error) {
+              const apiError = toApiError(error)
+              if (apiError.code !== 'revision_conflict') throw error
+              const fresh = await getHandover(before.id)
+              const result = await appendUtterance(fresh.id, {
+                transcript: phrase,
+                expected_revision: fresh.revision,
+              })
+              handover = result.handover
+              duplicate = result.duplicate
+            }
+          }
+        } catch (error) {
+          lastPhraseRef.current = ''
+          if (patientGenRef.current === generation) setActionError(toApiError(error))
+          return
+        }
+        if (patientGenRef.current !== generation || recipientRef.current?.id !== patientId) return
+        if (!duplicate) {
+          const previous = new Set((before?.observations ?? []).map((item) => item.id))
+          markFresh(new Set(handover.observations.filter((item) => !previous.has(item.id)).map((item) => item.category)))
+        }
+        remember(handover)
+        setTranscript('')
+        setRestored(false)
+        try {
+          await refreshSummary(handover.id)
+        } catch (error) {
+          setActionError(toApiError(error))
+          setSummaryRetry(true)
+        }
+      })
+      .finally(() => {
+        pendingPhrases.current -= 1
+        if (pendingPhrases.current <= 0) {
+          pendingPhrases.current = 0
+          setPlacing(false)
+        }
+      })
+  }
+
   function hold(field: SpeechField) {
     if (busy) return
     setSpeechField(field)
     voice.start(recognitionLang(lang), (chunk) => {
+      if (field === 'transcript') {
+        enqueuePhrase(chunk)
+        return
+      }
       const append = (current: string) => (current.trim() ? `${current.trim()} ${chunk}` : chunk)
-      if (field === 'transcript') setTranscript(append)
       if (field === 'clarification') setClarificationText(append)
       if (field === 'correction') setCorrectionText(append)
       if (field === 'question') setQuestionText(append)
     })
   }
 
-  function submitHandover() {
-    guard(async () => {
-      const text = transcriptRef.current.trim()
-      const caregiver = caregiverRef.current
-      const person = recipientRef.current
-      if (!caregiver || !person) {
-        throw new ApiError(422, 'not_found', 'Choose a caregiver and care recipient first.', 'Choose a caregiver first.')
-      }
-      if (!text) {
-        throw new ApiError(422, 'empty_transcript', 'The handover is empty.', 'The handover is empty.')
-      }
-      const created = await createDraft({
-        caregiver_id: caregiver,
-        care_recipient_id: person.id,
-        transcript: text,
-      })
-      remember(created)
-      setTranscript('')
-      setRestored(false)
-      await refreshSummary(created.id)
-    })
-  }
-
   function submitClarification(explicit?: string) {
     guard(async () => {
+      await chainRef.current
       const current = draftRef.current
       const text = (explicit ?? clarificationRef.current).trim()
       if (!current) return
@@ -299,6 +570,7 @@ export function Dashboard() {
         expected_revision: current.revision,
         ...(current.pending_clarification ? { clarification_id: current.pending_clarification.id } : {}),
       })
+      if (updated.care_recipient_id !== recipientRef.current?.id) return
       remember(updated)
       setClarificationText('')
       await refreshSummary(updated.id)
@@ -307,6 +579,7 @@ export function Dashboard() {
 
   function submitCorrection(observationId?: string) {
     guard(async () => {
+      await chainRef.current
       const current = draftRef.current
       const text = correctionRef.current.trim()
       if (!current) return
@@ -318,6 +591,7 @@ export function Dashboard() {
         expected_revision: current.revision,
         ...(observationId ? { observation_id: observationId } : {}),
       })
+      if (result.handover.care_recipient_id !== recipientRef.current?.id) return
       remember(result.handover)
       setCorrectionText('')
       await refreshSummary(result.handover.id)
@@ -328,6 +602,7 @@ export function Dashboard() {
 
   function submitConfirm() {
     guard(async () => {
+      await chainRef.current
       const current = draftRef.current
       if (!current) return
       const saved = await confirmHandover(current.id, {
@@ -337,6 +612,7 @@ export function Dashboard() {
       if (saved.status !== 'confirmed') {
         throw new ApiError(409, 'not_confirmed', 'The handover was not saved.', 'The handover was not saved.')
       }
+      if (saved.care_recipient_id !== recipientRef.current?.id) return
       acceptSaved(saved)
     })
   }
@@ -356,7 +632,7 @@ export function Dashboard() {
   const status = statusOf({
     requesting: voice.requesting,
     listening: voice.listening,
-    processing: voice.finishing || busy,
+    processing: voice.finishing || placing || busy,
     failed: Boolean(actionError || voice.micError),
     phase,
   })
@@ -364,402 +640,584 @@ export function Dashboard() {
   const selectedCaregiver = caregivers.find((person) => person.id === caregiverId) ?? null
   const pending = draft?.pending_clarification ?? null
   const indicInput = lang !== 'en'
-
-  if (loading) {
-    return (
-      <main className="app-shell" id="workspace" aria-busy="true">
-        <p className="status">Loading the handover desk.</p>
-      </main>
-    )
-  }
-
-  if (loadError) {
-    return (
-      <main className="app-shell" id="workspace">
-        <p className="status">Error</p>
-        <h1 className="section-title">SaathNote cannot reach the service.</h1>
-        <p className="lede">{loadError.speakText}</p>
-        <button type="button" className="pill pill-primary" onClick={() => window.location.reload()}>
-          Try again
-        </button>
-      </main>
-    )
-  }
+  const assigned = recipient?.assigned_caregivers ?? []
+  const workspaceCaregiver = draft
+    ? { id: draft.caregiver_id, name: draft.caregiver_name, shift_label: '' }
+    : (assigned.find((person) => person.id === caregiverId) ?? assigned[0] ?? null)
 
   return (
-    <main className="app-shell" id="workspace" aria-busy={busy}>
-      <header className="app-bar">
-        <TextLink className="brand" to="/">
-          SaathNote
-        </TextLink>
-        <p className="recipient">{recipient?.name ?? 'No care recipient'}</p>
-        <label className="caregiver">
-          <span>Caregiver</span>
-          <select
-            value={caregiverId ?? ''}
-            aria-describedby="demo-note"
-            onChange={(event) => setCaregiverId(event.target.value)}
-          >
-            {caregivers.map((person) => (
-              <option key={person.id} value={person.id}>
-                {person.name} · {person.shift_label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <p className="demo-label">Fictional demo</p>
-      </header>
-      <p id="demo-note" className="disclaimer">
-        Fictional demo. Records observations—not medical advice or emergency monitoring. Choosing a caregiver
-        only labels the note. It does not sign anyone in.
-      </p>
-
-      <div className="workspace">
-        <section className="panel" aria-labelledby="record-heading">
-          <p className="status" role="status">
-            {status}
-          </p>
-          {phase === 'ready' || phase === 'saved' ? (
-            <>
-              <h1 id="record-heading" className="section-title">
-                Record a handover
-              </h1>
-              {phase === 'saved' ? (
-                <p className="hint">
-                  The last handover is saved. The next caregiver can ask about it, or you can record another.
-                </p>
-              ) : null}
-              <p className="instruction">
-                Hold the microphone and speak what happened this shift. Release to finish, check the words, then send.
-              </p>
-              <LanguagePicker lang={lang} onChange={setLang} />
-              <p className="hint">
-                Recognition uses the selected language only. Mixed speech may need the typed box. Accent support is
-                not claimed.
-              </p>
-              {micNote ? <p className="hint">{micNote}</p> : null}
-              <HoldToTalk
-                label="Hold to speak"
-                listening={voice.listening && speechField === 'transcript'}
-                disabled={busy || !voice.supported}
-                onStart={() => hold('transcript')}
-                onStop={voice.stop}
-              />
-              {voice.listening && speechField === 'transcript' && voice.interim ? (
-                <p className="interim" aria-live="polite">
-                  Hearing: {voice.interim}
-                </p>
-              ) : null}
-              <form
-                className="stack"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  submitHandover()
-                }}
-              >
-                <label className="field">
-                  <span>Type the handover</span>
-                  <textarea
-                    value={transcript}
-                    maxLength={4000}
-                    rows={4}
-                    className={indicInput || isIndic(transcript) ? 'text-indic' : undefined}
-                    onChange={(event) => setTranscript(event.target.value)}
-                  />
-                </label>
-                <button type="submit" className="pill pill-primary" disabled={busy || !caregiverId || !recipient}>
-                  Send handover
-                </button>
-              </form>
-            </>
-          ) : null}
-
-          {phase === 'review' && draft ? (
-            <>
-              <h1 id="record-heading" className="section-title">
-                Check this handover
-              </h1>
-              <p className="instruction">
-                {draft.caregiver_name} for {draft.care_recipient_name}. Revision {draft.revision}.
-              </p>
-              {restored ? <p className="hint">This draft was restored in this browser.</p> : null}
-              {draft.caregiver_id !== caregiverId ? (
-                <p className="hint">This draft stays with {draft.caregiver_name}.</p>
-              ) : null}
-              <blockquote className={isIndic(draft.original_transcript) ? 'quote text-indic' : 'quote'}>
-                {draft.original_transcript}
-              </blockquote>
-              <Facts handover={draft} />
-
-              {pending ? (
-                <form
-                  className="stack inset"
-                  onSubmit={(event) => {
-                    event.preventDefault()
-                    submitClarification(clarificationText)
-                  }}
-                >
-                  <h2 className="block-title">One question</h2>
-                  <p className={isIndic(pending.prompt) ? 'text-indic' : undefined}>{pending.prompt}</p>
-                  {pending.kind === 'missing_category' ? (
-                    <p className="hint">You can save without answering. The category stays not recorded.</p>
-                  ) : (
-                    <p className="hint">Say the detail, or say you don’t know. SaathNote will not guess.</p>
-                  )}
-                  {voice.canSpeak ? (
-                    <button type="button" className="text-button" onClick={() => voice.speakText(pending.speak_text)}>
-                      Hear question
+    <main className="desk" id="workspace" aria-busy={loading || busy}>
+      <aside className="sidebar" aria-label="Desk">
+        <button
+          type="button"
+          className={section === 'caregivers' ? 'nav-item is-on' : 'nav-item'}
+          aria-current={section === 'caregivers' ? 'page' : undefined}
+          onClick={() => chooseSection('caregivers')}
+        >
+          Caregivers
+        </button>
+        <button
+          type="button"
+          className={section === 'patients' ? 'nav-item is-on' : 'nav-item'}
+          aria-current={section === 'patients' ? 'page' : undefined}
+          onClick={() => chooseSection('patients')}
+        >
+          Patients
+        </button>
+      </aside>
+      <div className="desk-main">
+        <header className="app-bar">
+          <TextLink className="brand" to="/">
+            SaathNote
+          </TextLink>
+          <p className="demo-label">Fictional demo</p>
+        </header>
+        <p id="demo-note" className="disclaimer">
+          Fictional demo. Records observations—not medical advice or emergency monitoring. A caregiver label is
+          not a sign-in. Pronouns stay with the patient you selected.
+        </p>
+        {loading ? <p className="status">Loading the handover desk.</p> : null}
+        {loadError ? (
+          <section className="panel">
+            <p className="status">Error</p>
+            <h1 className="section-title">SaathNote cannot reach the service.</h1>
+            <p className="lede">{loadError.speakText}</p>
+            <button type="button" className="pill pill-primary" onClick={() => window.location.reload()}>
+              Try again
+            </button>
+          </section>
+        ) : null}
+        {!loading && !loadError && section === 'caregivers' ? (
+          <CaregiverDirectory
+            caregivers={caregivers}
+            caregiverId={caregiverId}
+            onSelect={(id) => {
+              setCaregiverId(id)
+              writeDesk(
+                { section: 'caregivers', caregiverId: id, patientId: recipient?.id ?? null },
+                'replace',
+              )
+            }}
+            onOpenPatient={(person) => {
+              const full = recipients.find((item) => item.id === person.id)
+              if (full) requestPatient(full)
+            }}
+          />
+        ) : null}
+        {!loading && !loadError && section === 'patients' ? (
+          <>
+            {recipients.length === 0 ? (
+              <section className="panel">
+                <h1 className="section-title">No patients in this demo.</h1>
+                <p className="instruction">The service returned an empty patient list.</p>
+              </section>
+            ) : (
+              <ul className="people" aria-label="Patients">
+                {recipients.map((person) => (
+                  <li key={person.id}>
+                    <button
+                      type="button"
+                      className={recipient?.id === person.id ? 'person is-selected' : 'person'}
+                      aria-current={recipient?.id === person.id ? 'true' : undefined}
+                      onClick={() => requestPatient(person)}
+                    >
+                      {person.name}
                     </button>
-                  ) : null}
-                  <HoldToTalk
-                    label="Hold to answer"
-                    listening={voice.listening && speechField === 'clarification'}
-                    disabled={busy || !voice.supported}
-                    onStart={() => hold('clarification')}
-                    onStop={voice.stop}
-                  />
-                  {voice.listening && speechField === 'clarification' && voice.interim ? (
-                    <p className="interim" aria-live="polite">
-                      Hearing: {voice.interim}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {recipient ? (
+              <div className="workspace">
+                <section className="panel" aria-labelledby="record-heading">
+                  <p className="status" role="status">
+                    {status}
+                  </p>
+                  <h1 id="record-heading" className="section-title">
+                    {recipient.name}
+                  </h1>
+                  <p className="instruction">{recipient.description}</p>
+                  <p className="meta">
+                    Caregiver: {workspaceCaregiver?.name ?? 'None assigned'}
+                    {draft ? ` · revision ${draft.revision}` : ''}
+                  </p>
+                  {assigned.length > 0 ? (
+                    <label className="caregiver">
+                      <span>Caregiver</span>
+                      <select
+                        value={draft?.caregiver_id ?? caregiverId ?? assigned[0].id}
+                        disabled={Boolean(draft)}
+                        aria-describedby="demo-note"
+                        onChange={(event) => setCaregiverId(event.target.value)}
+                      >
+                        {assigned.map((person) => (
+                          <option key={person.id} value={person.id}>
+                            {person.name} · {person.shift_label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <p className="hint">No caregiver is assigned to this patient.</p>
+                  )}
+                  {phase === 'saved' ? (
+                    <p className="hint">
+                      The last handover is saved. The next caregiver can ask about it, or you can record another.
                     </p>
                   ) : null}
-                  <label className="field">
-                    <span>Type the answer</span>
-                    <textarea
-                      value={clarificationText}
-                      maxLength={1000}
-                      rows={3}
-                      className={indicInput || isIndic(clarificationText) ? 'text-indic' : undefined}
-                      onChange={(event) => setClarificationText(event.target.value)}
-                    />
-                  </label>
-                  <div className="row">
-                    <button type="submit" className="pill pill-primary" disabled={busy}>
-                      Send answer
+                  <p className="instruction">
+                    Hold Record handover and speak what happened. Each finished phrase is placed into the draft.
+                    Nothing is saved until you confirm.
+                  </p>
+                  <LanguagePicker lang={lang} onChange={setLang} />
+                  <p className="hint">
+                    Recognition uses the selected language only. Mixed speech may need the typed box. Accent support
+                    is not claimed. The matcher covers a fixed word list, not every sentence.
+                  </p>
+                  {micNote ? <p className="hint">{micNote}</p> : null}
+                  <HoldToTalk
+                    label={voice.listening && speechField === 'transcript' ? 'Release to finish' : 'Record handover'}
+                    listening={voice.listening && speechField === 'transcript'}
+                    disabled={busy || !voice.supported || !caregiverId}
+                    onStart={() => hold('transcript')}
+                    onStop={voice.stop}
+                  />
+                  <div className="live-transcript" aria-live="polite">
+                    {draft?.original_transcript ? (
+                      <p className={isIndic(draft.original_transcript) ? 'committed text-indic' : 'committed'}>
+                        {draft.original_transcript}
+                      </p>
+                    ) : (
+                      <p className="hint">Completed phrases appear here after the service places them.</p>
+                    )}
+                    {voice.listening && speechField === 'transcript' && voice.interim ? (
+                      <p className="interim">Hearing: {voice.interim}</p>
+                    ) : null}
+                  </div>
+                  <form
+                    className="stack"
+                    onSubmit={(event) => {
+                      event.preventDefault()
+                      const text = transcriptRef.current.trim()
+                      if (!text) {
+                        setActionError(
+                          new ApiError(422, 'empty_transcript', 'The handover is empty.', 'The handover is empty.'),
+                        )
+                        return
+                      }
+                      enqueuePhrase(text)
+                    }}
+                  >
+                    <label className="field">
+                      <span>Type a phrase</span>
+                      <textarea
+                        value={transcript}
+                        maxLength={4000}
+                        rows={3}
+                        className={indicInput || isIndic(transcript) ? 'text-indic' : undefined}
+                        onChange={(event) => setTranscript(event.target.value)}
+                      />
+                    </label>
+                    <button type="submit" className="pill pill-secondary" disabled={busy || !caregiverId}>
+                      Add to handover
                     </button>
-                    {pending.kind === 'missing_category' ? (
+                  </form>
+
+                  {draft ? (
+                    <>
+                      {restored ? <p className="hint">This draft was restored in this browser.</p> : null}
+                      <Facts handover={draft} freshCategories={freshCategories} />
+                      {pending ? (
+                        <form
+                          className="stack inset"
+                          onSubmit={(event) => {
+                            event.preventDefault()
+                            submitClarification(clarificationText)
+                          }}
+                        >
+                          <h2 className="block-title">One question</h2>
+                          <p className={isIndic(pending.prompt) ? 'text-indic' : undefined}>{pending.prompt}</p>
+                          {pending.kind === 'missing_category' ? (
+                            <p className="hint">You can save without answering. The category stays not recorded.</p>
+                          ) : (
+                            <p className="hint">Say the detail, or say you don’t know. SaathNote will not guess.</p>
+                          )}
+                          {voice.canSpeak ? (
+                            <button
+                              type="button"
+                              className="text-button"
+                              onClick={() => voice.speakText(pending.speak_text)}
+                            >
+                              Hear question
+                            </button>
+                          ) : null}
+                          <HoldToTalk
+                            label="Hold to answer"
+                            listening={voice.listening && speechField === 'clarification'}
+                            disabled={busy || !voice.supported}
+                            onStart={() => hold('clarification')}
+                            onStop={voice.stop}
+                          />
+                          {voice.listening && speechField === 'clarification' && voice.interim ? (
+                            <p className="interim">Hearing: {voice.interim}</p>
+                          ) : null}
+                          <label className="field">
+                            <span>Type the answer</span>
+                            <textarea
+                              value={clarificationText}
+                              maxLength={1000}
+                              rows={3}
+                              className={indicInput || isIndic(clarificationText) ? 'text-indic' : undefined}
+                              onChange={(event) => setClarificationText(event.target.value)}
+                            />
+                          </label>
+                          <div className="row">
+                            <button type="submit" className="pill pill-primary" disabled={busy}>
+                              Send answer
+                            </button>
+                            {pending.kind === 'missing_category' ? (
+                              <button
+                                type="button"
+                                className="pill pill-secondary"
+                                disabled={busy}
+                                onClick={() => submitClarification('skip')}
+                              >
+                                Skip
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              className="pill pill-secondary"
+                              disabled={busy}
+                              onClick={() => submitClarification("don't know")}
+                            >
+                              Don’t know
+                            </button>
+                          </div>
+                        </form>
+                      ) : null}
+                      {showCorrect ? (
+                        <form
+                          className="stack inset"
+                          onSubmit={(event) => {
+                            event.preventDefault()
+                            submitCorrection()
+                          }}
+                        >
+                          <h2 className="block-title">Change one detail</h2>
+                          <p className="hint">
+                            For example: “Change one glass to two glasses.” “She slept for one hour.” “Remove the
+                            water observation.”
+                          </p>
+                          <HoldToTalk
+                            label="Hold to correct"
+                            listening={voice.listening && speechField === 'correction'}
+                            disabled={busy || !voice.supported}
+                            onStart={() => hold('correction')}
+                            onStop={voice.stop}
+                          />
+                          {voice.listening && speechField === 'correction' && voice.interim ? (
+                            <p className="interim">Hearing: {voice.interim}</p>
+                          ) : null}
+                          <label className="field">
+                            <span>Type the correction</span>
+                            <textarea
+                              value={correctionText}
+                              maxLength={1000}
+                              rows={3}
+                              className={indicInput || isIndic(correctionText) ? 'text-indic' : undefined}
+                              onChange={(event) => setCorrectionText(event.target.value)}
+                            />
+                          </label>
+                          {candidates && candidates.length > 0 ? (
+                            <div className="stack">
+                              <p className="hint">That matches more than one observation. Choose one.</p>
+                              {candidates.map((candidate) => (
+                                <button
+                                  key={candidate.id}
+                                  type="button"
+                                  className="pill pill-secondary"
+                                  disabled={busy}
+                                  onClick={() => submitCorrection(candidate.id)}
+                                >
+                                  {CATEGORY_LABEL[candidate.category] ?? 'Observation'}: {candidate.source_wording}
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                          <div className="row">
+                            <button type="submit" className="pill pill-primary" disabled={busy}>
+                              Apply correction
+                            </button>
+                            <button type="button" className="text-button" onClick={() => setShowCorrect(false)}>
+                              Close
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <button type="button" className="text-button" onClick={() => setShowCorrect(true)}>
+                          Correct an observation
+                        </button>
+                      )}
+                      <div className="confirm-block">
+                        {summary?.can_confirm ? (
+                          <button type="button" className="pill pill-primary" disabled={busy} onClick={submitConfirm}>
+                            Confirm revision {draft.revision}
+                          </button>
+                        ) : (
+                          <p className="hint">
+                            {summary
+                              ? summary.confirm_blockers.map((code) => blockerLabel(code)).join(' ')
+                              : 'The summary has not loaded, so this cannot be saved yet.'}
+                          </p>
+                        )}
+                        {voice.canSpeak ? (
+                          <button
+                            type="button"
+                            className="pill pill-secondary"
+                            onClick={() => voice.speakText(summary?.speak_text || draft.speak_text)}
+                          >
+                            Hear summary
+                          </button>
+                        ) : (
+                          <p className="hint">This browser cannot read aloud. The words are on screen.</p>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="hint">Nothing recorded for this shift yet.</p>
+                  )}
+                  {actionError ? (
+                    <div className="banner" role="alert">
+                      <p>{actionError.speakText}</p>
                       <button
                         type="button"
                         className="pill pill-secondary"
-                        disabled={busy}
-                        onClick={() => submitClarification('skip')}
+                        onClick={() => {
+                          if (summaryRetry && draftRef.current) {
+                            const id = draftRef.current.id
+                            guard(async () => {
+                              await refreshSummary(id)
+                              setSummaryRetry(false)
+                            })
+                            return
+                          }
+                          retryRef.current?.()
+                        }}
                       >
-                        Skip
+                        Try again
                       </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="pill pill-secondary"
-                      disabled={busy}
-                      onClick={() => submitClarification("don't know")}
-                    >
-                      Don’t know
-                    </button>
-                  </div>
-                </form>
-              ) : null}
-
-              {showCorrect ? (
-                <form
-                  className="stack inset"
-                  onSubmit={(event) => {
-                    event.preventDefault()
-                    submitCorrection()
-                  }}
-                >
-                  <h2 className="block-title">Change one detail</h2>
-                  <p className="hint">
-                    For example: “Change one glass to two glasses.” “She slept for one hour.” “Remove the water
-                    observation.”
-                  </p>
-                  <HoldToTalk
-                    label="Hold to correct"
-                    listening={voice.listening && speechField === 'correction'}
-                    disabled={busy || !voice.supported}
-                    onStart={() => hold('correction')}
-                    onStop={voice.stop}
-                  />
-                  {voice.listening && speechField === 'correction' && voice.interim ? (
-                    <p className="interim" aria-live="polite">
-                      Hearing: {voice.interim}
-                    </p>
-                  ) : null}
-                  <label className="field">
-                    <span>Type the correction</span>
-                    <textarea
-                      value={correctionText}
-                      maxLength={1000}
-                      rows={3}
-                      className={indicInput || isIndic(correctionText) ? 'text-indic' : undefined}
-                      onChange={(event) => setCorrectionText(event.target.value)}
-                    />
-                  </label>
-                  {candidates && candidates.length > 0 ? (
-                    <div className="stack">
-                      <p className="hint">That matches more than one observation. Choose one.</p>
-                      {candidates.map((candidate) => (
-                        <button
-                          key={candidate.id}
-                          type="button"
-                          className="pill pill-secondary"
-                          disabled={busy}
-                          onClick={() => submitCorrection(candidate.id)}
-                        >
-                          {CATEGORY_LABEL[candidate.category] ?? 'Observation'}: {candidate.source_wording}
-                        </button>
-                      ))}
                     </div>
                   ) : null}
-                  <div className="row">
-                    <button type="submit" className="pill pill-primary" disabled={busy}>
-                      Apply correction
-                    </button>
-                    <button type="button" className="text-button" onClick={() => setShowCorrect(false)}>
-                      Close
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <button type="button" className="text-button" onClick={() => setShowCorrect(true)}>
-                  Correct an observation
-                </button>
-              )}
-
-              <div className="confirm-block">
-                {summary?.can_confirm ? (
-                  <button type="button" className="pill pill-primary" disabled={busy} onClick={submitConfirm}>
-                    Confirm revision {draft.revision}
-                  </button>
-                ) : (
-                  <p className="hint">
-                    {summary
-                      ? summary.confirm_blockers.map((code) => blockerLabel(code)).join(' ')
-                      : 'The summary has not loaded, so this cannot be saved yet.'}
-                  </p>
-                )}
-                {voice.canSpeak ? (
-                  <button
-                    type="button"
-                    className="pill pill-secondary"
-                    onClick={() => voice.speakText(summary?.speak_text || draft.speak_text)}
-                  >
-                    Hear summary
-                  </button>
-                ) : (
-                  <p className="hint">This browser cannot read aloud. The words are on screen.</p>
-                )}
+                </section>
+                <section className="panel panel-quiet" aria-labelledby="latest-heading">
+                  <h2 id="latest-heading" className="section-title">
+                    Latest confirmed handover
+                  </h2>
+                  {latestLoading ? <p className="hint">Loading this patient’s last saved handover.</p> : null}
+                  {!latestLoading && latest ? (
+                    <>
+                      <p className="meta">
+                        {latest.caregiver_name}
+                        <span> · {formatWhen(latest.confirmed_at)}</span>
+                      </p>
+                      <Facts handover={latest} />
+                      <div className="row">
+                        {voice.canSpeak ? (
+                          <button
+                            type="button"
+                            className="pill pill-secondary"
+                            onClick={() => voice.speakText(latest.speak_text)}
+                          >
+                            Hear handover
+                          </button>
+                        ) : (
+                          <p className="hint">This browser cannot read aloud. The words are on screen.</p>
+                        )}
+                        <button type="button" className="pill pill-primary" onClick={() => setShowAsk((open) => !open)}>
+                          {showAsk ? 'Close question' : 'Ask a question'}
+                        </button>
+                      </div>
+                      {showAsk ? (
+                        <form
+                          className="stack"
+                          onSubmit={(event) => {
+                            event.preventDefault()
+                            submitQuestion()
+                          }}
+                        >
+                          <p className="hint">
+                            Asking as {selectedCaregiver?.name ?? 'the selected caregiver'}. Answers use only the
+                            latest confirmed handover for {recipient.name}.
+                          </p>
+                          <HoldToTalk
+                            label="Hold to ask"
+                            listening={voice.listening && speechField === 'question'}
+                            disabled={busy || !voice.supported}
+                            onStart={() => hold('question')}
+                            onStop={voice.stop}
+                          />
+                          {voice.listening && speechField === 'question' && voice.interim ? (
+                            <p className="interim">Hearing: {voice.interim}</p>
+                          ) : null}
+                          <label className="field">
+                            <span>Type the question</span>
+                            <textarea
+                              value={questionText}
+                              maxLength={500}
+                              rows={3}
+                              className={indicInput || isIndic(questionText) ? 'text-indic' : undefined}
+                              onChange={(event) => setQuestionText(event.target.value)}
+                            />
+                          </label>
+                          <button type="submit" className="pill pill-primary" disabled={busy}>
+                            Ask
+                          </button>
+                          {answer ? (
+                            <div className="answer">
+                              <p className="fact-state">{informationLabel(answer.information_status)}</p>
+                              <p className={isIndic(answer.answer_text) ? 'text-indic' : undefined}>
+                                {answer.answer_text}
+                              </p>
+                              {voice.canSpeak ? (
+                                <button
+                                  type="button"
+                                  className="text-button"
+                                  onClick={() => voice.speakText(answer.speak_text)}
+                                >
+                                  Hear answer
+                                </button>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </form>
+                      ) : null}
+                    </>
+                  ) : null}
+                  {!latestLoading && !latest ? (
+                    <p className="instruction">
+                      {latestMissing
+                        ? `Nothing confirmed yet for ${recipient.name}. Questions can be answered only after a handover is saved.`
+                        : 'The latest handover could not be read.'}
+                    </p>
+                  ) : null}
+                </section>
               </div>
-            </>
-          ) : null}
-
-          {actionError ? (
-            <div className="banner" role="alert">
-              <p>{actionError.speakText}</p>
-              <button
-                type="button"
-                className="pill pill-secondary"
-                onClick={() => {
-                  if (summaryRetry && draftRef.current) {
-                    const id = draftRef.current.id
-                    guard(async () => {
-                      await refreshSummary(id)
-                      setSummaryRetry(false)
-                    })
-                    return
-                  }
-                  retryRef.current?.()
-                }}
-              >
-                Try again
+            ) : (
+              <section className="panel empty-desk">
+                <h1 className="section-title">Select a patient</h1>
+                <p className="instruction">
+                  The handover desk shows one patient at a time. Their records are loaded from the service when you
+                  choose them.
+                </p>
+              </section>
+            )}
+          </>
+        ) : null}
+      </div>
+      {pendingSwitch ? (
+        <div className="dialog-backdrop">
+          <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="switch-title">
+            <h2 id="switch-title" className="block-title">
+              This handover is not confirmed
+            </h2>
+            <p>
+              {draft
+                ? `The draft for ${draft.care_recipient_name} stays with that patient.`
+                : 'The words you typed have not been added.'}{' '}
+              Keep them, or discard them, before opening {pendingSwitch.name}.
+            </p>
+            <div className="row">
+              <button type="button" className="pill pill-primary" onClick={keepDraft}>
+                Keep draft
+              </button>
+              <button type="button" className="pill pill-secondary" onClick={() => void discardAndSwitch()}>
+                Discard draft
               </button>
             </div>
-          ) : null}
-        </section>
+          </div>
+        </div>
+      ) : null}
+    </main>
+  )
+}
 
-        <section className="panel panel-quiet" aria-labelledby="latest-heading">
-          <h2 id="latest-heading" className="section-title">
-            Latest confirmed handover
-          </h2>
-          {latest ? (
-            <>
-              <p className="meta">
-                {latest.caregiver_name}
-                <span> · {formatWhen(latest.confirmed_at)}</span>
-              </p>
-              <Facts handover={latest} />
-              <div className="row">
-                {voice.canSpeak ? (
-                  <button type="button" className="pill pill-secondary" onClick={() => voice.speakText(latest.speak_text)}>
-                    Hear handover
-                  </button>
-                ) : (
-                  <p className="hint">This browser cannot read aloud. The words are on screen.</p>
-                )}
-                <button type="button" className="pill pill-primary" onClick={() => setShowAsk((open) => !open)}>
-                  {showAsk ? 'Close question' : 'Ask a question'}
-                </button>
-              </div>
-              {showAsk ? (
-                <form
-                  className="stack"
-                  onSubmit={(event) => {
-                    event.preventDefault()
-                    submitQuestion()
-                  }}
-                >
-                  <p className="hint">
-                    Asking as {selectedCaregiver?.name ?? 'the selected caregiver'}. Answers use only the latest
-                    confirmed handover for {recipient?.name ?? 'this person'}.
-                  </p>
-                  <HoldToTalk
-                    label="Hold to ask"
-                    listening={voice.listening && speechField === 'question'}
-                    disabled={busy || !voice.supported}
-                    onStart={() => hold('question')}
-                    onStop={voice.stop}
-                  />
-                  {voice.listening && speechField === 'question' && voice.interim ? (
-                    <p className="interim" aria-live="polite">
-                      Hearing: {voice.interim}
-                    </p>
-                  ) : null}
-                  <label className="field">
-                    <span>Type the question</span>
-                    <textarea
-                      value={questionText}
-                      maxLength={500}
-                      rows={3}
-                      className={indicInput || isIndic(questionText) ? 'text-indic' : undefined}
-                      onChange={(event) => setQuestionText(event.target.value)}
-                    />
-                  </label>
-                  <button type="submit" className="pill pill-primary" disabled={busy}>
-                    Ask
-                  </button>
-                  {answer ? (
-                    <div className="answer">
-                      <p className="fact-state">{informationLabel(answer.information_status)}</p>
-                      <p className={isIndic(answer.answer_text) ? 'text-indic' : undefined}>{answer.answer_text}</p>
-                      {voice.canSpeak ? (
-                        <button type="button" className="text-button" onClick={() => voice.speakText(answer.speak_text)}>
-                          Hear answer
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </form>
-              ) : null}
-            </>
+function CaregiverDirectory({
+  caregivers,
+  caregiverId,
+  onSelect,
+  onOpenPatient,
+}: {
+  caregivers: Caregiver[]
+  caregiverId: string | null
+  onSelect: (id: string) => void
+  onOpenPatient: (patient: CareRecipient) => void
+}) {
+  const selected = caregivers.find((person) => person.id === caregiverId) ?? null
+  if (caregivers.length === 0) {
+    return (
+      <section className="panel">
+        <h1 className="section-title">No caregivers in this demo.</h1>
+        <p className="instruction">The service returned an empty caregiver list.</p>
+      </section>
+    )
+  }
+  return (
+    <div className="directory">
+      <ul className="people" aria-label="Caregivers">
+        {caregivers.map((person) => (
+          <li key={person.id}>
+            <button
+              type="button"
+              className={person.id === selected?.id ? 'person is-selected' : 'person'}
+              aria-current={person.id === selected?.id ? 'true' : undefined}
+              onClick={() => onSelect(person.id)}
+            >
+              {person.name}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {selected ? (
+        <section className="panel" aria-labelledby="caregiver-heading">
+          <h1 id="caregiver-heading" className="section-title">
+            {selected.name}
+          </h1>
+          <p className="instruction">{selected.shift_label}</p>
+          <p className="meta">Languages: {selected.languages.join(', ') || 'Not listed'}</p>
+          <h2 className="block-title">Assigned patients</h2>
+          {selected.assigned_patients.length === 0 ? (
+            <p className="hint">No patients are assigned.</p>
           ) : (
-            <p className="instruction">
-              {latestMissing
-                ? `Nothing confirmed yet${recipient ? ` for ${recipient.name}` : ''}. Questions can be answered only after a handover is saved.`
-                : 'The latest handover could not be read.'}
-            </p>
+            <ul className="people">
+              {selected.assigned_patients.map((person) => (
+                <li key={person.id}>
+                  <button
+                    type="button"
+                    className="person"
+                    onClick={() =>
+                      onOpenPatient({
+                        id: person.id,
+                        name: person.name,
+                        description: person.description,
+                        assigned_caregivers: [],
+                      })
+                    }
+                  >
+                    {person.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
         </section>
-      </div>
-    </main>
+      ) : (
+        <section className="panel">
+          <h1 className="section-title">Select a caregiver</h1>
+          <p className="instruction">Their shift and assigned patients are loaded from the service.</p>
+        </section>
+      )}
+    </div>
   )
 }
 
@@ -815,4 +1273,18 @@ function micMessage(supported: boolean, problem: MicProblem | null): string | nu
     return 'The microphone could not be used. Type the handover instead.'
   }
   return null
+}
+
+function caregiverFor(patient: CareRecipient, preferred: string | null): string | null {
+  const assigned = patient.assigned_caregivers
+  if (preferred && assigned.some((person) => person.id === preferred)) return preferred
+  return assigned[0]?.id ?? preferred
+}
+
+function normalizePhrase(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 }

@@ -13,7 +13,7 @@ The server does not store these states. The UI moves through them.
 | State | UI behaviour | API |
 | --- | --- | --- |
 | `select_participants` | Load both lists. Speak each response's `speak_text`. The attendant picks one caregiver and Asha tai, or another recipient. This pick is not a login. | `GET /api/v1/caregivers`, `GET /api/v1/care-recipients` |
-| `capture_handover` | Listen, show the transcript, let the attendant edit it, then submit. | none |
+| `capture_handover` | Listen. Interim words stay separate from a finished phrase. Each finished phrase is sent at once and placed into the open draft. The draft is not confirmed by that request. | `POST /api/v1/handovers/drafts` for the first phrase, then `POST /api/v1/handovers/{id}/utterances` |
 | `review_draft` | Render `categories`, unclassified lines, and ambiguities. Speak `speak_text`. | `POST /api/v1/handovers/drafts` |
 | `clarify` | If `pending_clarification` is set, speak its `speak_text` and listen for one reply. | `POST /api/v1/handovers/{id}/clarifications` |
 | `correct` | The attendant speaks a change. Send the current `revision` as `expected_revision`. | `POST /api/v1/handovers/{id}/corrections` |
@@ -288,6 +288,28 @@ Medical example, for "Should I give her medicine?":
 An unsupported non-medical question explains the supported scope and does not quote observations. `category` is null in that case.
 
 Questions never read a draft and never read a different recipient, even if that other handover was confirmed more recently.
+
+## Desk
+
+The desk has two navigation items, Caregivers and Patients. `GET /api/v1/caregivers` includes `assigned_patients`. `GET /api/v1/care-recipients` includes `assigned_caregivers`. `GET /api/v1/caregivers/{id}` and `GET /api/v1/care-recipients/{id}` return one record in the same shape.
+
+Opening a patient loads that patient's latest confirmed handover and, if this browser still has a draft for that same patient, the draft. A draft is never moved onto a different patient. If the attendant switches patient while a draft or unsent text exists, the desk asks them to keep or discard it. Discard calls `DELETE /api/v1/handovers/{id}` and only succeeds for a draft. A confirmed handover returns 409 `confirmed_immutable`.
+
+## Spoken phrases
+
+`POST /api/v1/handovers/{id}/utterances`
+
+```json
+{"transcript": "She ate lunch, drank one glass of water and slept for an hour.", "expected_revision": 1}
+```
+
+```json
+{"duplicate": false, "handover": {}, "speak_text": ""}
+```
+
+`handover` is the full handover object. The revision increments when the phrase adds an observation or an unclassified line. A repeated phrase whose wording is already on the draft returns `duplicate: true` and the same revision, so a second speech-recognition result does not create a second observation. A stale `expected_revision` returns 409 `revision_conflict`. The response does not confirm the handover.
+
+Questions, instructions, and conditionals come back in `unclassified` with a reason. The desk shows those under Needs clarification. Other unmatched lines stay under Unclassified. Both keep `source_wording`.
 
 ## Health
 

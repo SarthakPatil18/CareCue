@@ -31,7 +31,7 @@ def test_health_docs_and_seed_directory(client):
     caregivers = client.get("/api/v1/caregivers").json()["caregivers"]
     recipients = client.get("/api/v1/care-recipients").json()["care_recipients"]
     assert {item["name"] for item in caregivers} == {"Imran Shaikh", "Meena Deshmukh"}
-    assert [item["name"] for item in recipients] == ["Asha tai"]
+    assert [item["name"] for item in recipients] == ["Asha tai", "Lata bai", "Ramesh kaka"]
     latest = client.get(f"/api/v1/care-recipients/{recipients[0]['id']}/handovers/latest")
     assert latest.status_code == 200
     assert latest.json()["status"] == "confirmed"
@@ -153,9 +153,9 @@ def test_seed_does_not_resurrect_deleted_rows_or_duplicate(tmp_path):
     application = create_app(settings)
     with application.state.session_factory() as db:
         seed_if_needed(db)
-        assert db.scalar(select(func.count()).select_from(CareRecipient)) == 1
-        recipient = db.scalars(select(CareRecipient)).one()
-        db.delete(recipient)
+        assert db.scalar(select(func.count()).select_from(CareRecipient)) == 3
+        for recipient in list(db.scalars(select(CareRecipient))):
+            db.delete(recipient)
         db.commit()
         seed_if_needed(db)
         assert db.scalar(select(func.count()).select_from(CareRecipient)) == 0
@@ -187,9 +187,9 @@ def test_persistence_after_reopen(tmp_path):
         saved = client.get(f"/api/v1/handovers/{handover_id}")
         assert saved.status_code == 200
         assert saved.json()["original_transcript"] == transcript
-        assert len(client.get("/api/v1/care-recipients").json()["care_recipients"]) == 1
+        assert len(client.get("/api/v1/care-recipients").json()["care_recipients"]) == 3
         with second.state.session_factory() as db:
-            assert db.scalar(select(func.count()).select_from(Handover)) == 2
+            assert db.scalar(select(func.count()).select_from(Handover)) == 3
 
 
 def test_demo_reset_is_disabled_unless_configured(client, seed_ids, tmp_path):
@@ -216,14 +216,14 @@ def test_demo_reset_is_disabled_unless_configured(client, seed_ids, tmp_path):
         first = reset_client.post("/api/v1/demo/reset")
         assert first.status_code == 200
         body = first.json()
-        assert body["care_recipients"] == 1
+        assert body["care_recipients"] == 3
         assert body["caregivers"] == 2
-        assert body["confirmed_handovers"] == 1
+        assert body["confirmed_handovers"] == 2
         assert reset_client.get(f"/api/v1/handovers/{extra.json()['id']}").status_code == 404
         second = reset_client.post("/api/v1/demo/reset")
         assert second.status_code == 200
-        assert second.json()["care_recipients"] == 1
-        assert len(reset_client.get("/api/v1/care-recipients").json()["care_recipients"]) == 1
+        assert second.json()["care_recipients"] == 3
+        assert len(reset_client.get("/api/v1/care-recipients").json()["care_recipients"]) == 3
 
 
 def _ids(seed_ids):

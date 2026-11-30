@@ -20,7 +20,15 @@ Negation is decided per clause after the split, not for the whole utterance. The
 
 ## Categories
 
-A category is recorded only when the clause has a supported verb, or a supported item together with an amount. A bare mention of "khichdi" or "paani", with no verb and no amount, stays unclassified.
+A category is recorded only when the clause has a supported verb, or a supported item together with an amount. A bare mention of "khichdi" or "paani", with no verb and no amount, stays unclassified. "Finished" or "had" counts as a meal or drink only when a listed food or fluid is in the same clause, so "she finished her lunch" is a meal and "she finished walking" is not. "Food" and "khana" are meal items. A drink with no amount, such as "he drank water", stays a fluid observation with no quantity. The matcher does not invent a glass, cup, or millilitre.
+
+Pronouns (`he`, `she`, `her`, `him`, `they`) are ignored as identity. They do not choose a patient. The handover already names the patient who was selected.
+
+A clause that is a question (`did she drink water?`, and the same shape with `does`, `do`, `has`, `kya`, `kaay`, or `kay`) is kept with reason `question_not_recorded`. It is not intake. A leading `did not` is a negation, not a question, so "she did not eat" is an explicit negative meal.
+
+A clause that starts with `give`, `offer`, `serve`, `feed`, `remind`, `do not`, or `don't`, or that says `later`, `will`, `going to`, `baad mein`, or `nantar`, is kept with reason `instruction_not_recorded`. "Give her water later" is not a recorded drink. "She slept tonight" can still be rest, because `tonight` alone is not treated as a plan.
+
+Bathroom counts spoken as `once`, `twice`, `thrice`, or `two times` are kept as the visit quantity. They are not converted to a number. Walking toward a bathroom, without a visit or toileting word, stays mobility.
 
 | Category | What counts |
 | --- | --- |
@@ -39,9 +47,10 @@ The matched words are stored as text. There is no table that turns "one glass", 
 
 ## Wording that is kept but not interpreted
 
-- A clause that starts with `if`, `agar`, `yadi`, `jar`, `अगर`, or `जर` is unclassified as a conditional. It is not stored as something that happened.
-- Tablet, medicine, dose, diagnosis, BP, blood pressure, sugar, dawai, and the listed Devanagari medicine words are unclassified. They are not recorded as administered medication or as a diagnosis.
-- Any other unrecognised clause is unclassified with its original wording.
+- A clause that starts with `if`, `agar`, `yadi`, `jar`, `अगर`, or `जर` is unclassified as a conditional (`conditional_not_recorded`). It is not stored as something that happened.
+- Questions and future instructions are unclassified as `question_not_recorded` or `instruction_not_recorded`. The desk shows those under Needs clarification.
+- Tablet, medicine, dose, diagnosis, BP, blood pressure, sugar, dawai, and the listed Devanagari medicine words are unclassified as `clinical_language_not_interpreted`. They are not recorded as administered medication or as a diagnosis.
+- Any other unrecognised clause is unclassified with reason `unrecognised_wording` and its original wording. It is not dropped.
 
 ## Fixtures the matcher is tested against
 

@@ -21,6 +21,7 @@ from app.models import (
     STATUS_DRAFT,
     Ambiguity,
     Caregiver,
+    CaregiverAssignment,
     CareRecipient,
     Clarification,
     CorrectionEvent,
@@ -112,11 +113,61 @@ UNKNOWN_REPLIES = {
 
 
 def list_caregivers(db: Session) -> list[Caregiver]:
-    return list(db.scalars(select(Caregiver).order_by(Caregiver.name)))
+    return list(
+        db.scalars(
+            select(Caregiver)
+            .options(
+                selectinload(Caregiver.assignments).selectinload(CaregiverAssignment.care_recipient)
+            )
+            .order_by(Caregiver.name)
+        )
+    )
 
 
 def list_recipients(db: Session) -> list[CareRecipient]:
-    return list(db.scalars(select(CareRecipient).order_by(CareRecipient.name)))
+    return list(
+        db.scalars(
+            select(CareRecipient)
+            .options(
+                selectinload(CareRecipient.assignments).selectinload(CaregiverAssignment.caregiver)
+            )
+            .order_by(CareRecipient.name)
+        )
+    )
+
+
+def get_caregiver(db: Session, caregiver_id) -> Caregiver:
+    caregiver = db.scalars(
+        select(Caregiver)
+        .where(Caregiver.id == str(caregiver_id))
+        .options(selectinload(Caregiver.assignments).selectinload(CaregiverAssignment.care_recipient))
+    ).first()
+    if caregiver is None:
+        raise AppError(
+            404,
+            "not_found",
+            "No caregiver exists with that id.",
+            speak_text="That caregiver was not found.",
+            details={"resource": "caregiver"},
+        )
+    return caregiver
+
+
+def get_recipient(db: Session, recipient_id) -> CareRecipient:
+    recipient = db.scalars(
+        select(CareRecipient)
+        .where(CareRecipient.id == str(recipient_id))
+        .options(selectinload(CareRecipient.assignments).selectinload(CaregiverAssignment.caregiver))
+    ).first()
+    if recipient is None:
+        raise AppError(
+            404,
+            "not_found",
+            "No care recipient exists with that id.",
+            speak_text="That care recipient was not found.",
+            details={"resource": "care_recipient"},
+        )
+    return recipient
 
 
 def create_draft(db: Session, settings: Settings, caregiver_id, recipient_id, transcript: str) -> Handover:
@@ -185,6 +236,100 @@ def create_draft(db: Session, settings: Settings, caregiver_id, recipient_id, tr
         len(text),
     )
     return handover
+
+
+def append_utterance(
+    db: Session,
+    settings: Settings,
+    handover_id,
+    transcript: str,
+    expected_revision: int,
+) -> tuple[Handover, bool]:
+    """Add one completed phrase to a draft without confirming it.
+
+    A repeated phrase whose clauses are already stored is a no-op. The revision
+    stays put, so a speech engine that emits the same final text twice does not
+    create a second observation.
+    """
+
+    text = transcript.strip()
+    if not text:
+        raise AppError(
+            422,
+            "empty_transcript",
+            "The transcript is empty.",
+            speak_text="The transcript is empty. Please say the handover again.",
+        )
+    if len(text) > settings.max_transcript_chars:
+        raise AppError(
+            422,
+            "input_too_long",
+            f"The transcript is longer than {settings.max_transcript_chars} characters.",
+            speak_text="That handover is too long. Please shorten it.",
+        )
+    handover = get_handover(db, handover_id)
+    _ensure_editable(handover, expected_revision)
+    parsed = parse_transcript(text)
+    if not parsed.observations and not parsed.unclassified:
+        raise AppError(
+            422,
+            "empty_transcript",
+            "The transcript has no handover content.",
+            speak_text="I could not find handover content in that transcript.",
+        )
+    known = {_normalize_wording(item.source_wording) for item in handover.observations}
+    known.update(_normalize_wording(item.source_wording) for item in handover.unclassified_segments)
+    fresh_observations = [
+        item for item in parsed.observations if _normalize_wording(item.source_wording) not in known
+    ]
+    fresh_segments = [
+        item for item in parsed.unclassified if _normalize_wording(item.source_wording) not in known
+    ]
+    if not fresh_observations and not fresh_segments:
+        return handover, True
+    now = utcnow()
+    append_parse_result(
+        handover,
+        ParseResult(observations=fresh_observations, unclassified=fresh_segments),
+        now,
+    )
+    handover.original_transcript = f"{handover.original_transcript} {text}".strip()
+    handover.revision += 1
+    handover.updated_at = now
+    _refresh_contradictions(db, handover, now)
+    present = {item.category for item in handover.observations}
+    for clarification in handover.clarifications:
+        if (
+            clarification.status == "pending"
+            and clarification.kind == "missing_category"
+            and clarification.category in present
+        ):
+            clarification.status = "answered"
+            clarification.response_text = "Covered by a later spoken phrase."
+            clarification.resolved_at = now
+    issue_next(handover, handover.care_recipient.name, now)
+    db.commit()
+    logger.info(
+        "utterance_appended handover_id=%s revision=%s transcript_chars=%s",
+        handover.id,
+        handover.revision,
+        len(text),
+    )
+    return handover, False
+
+
+def discard_draft(db: Session, handover_id) -> None:
+    handover = get_handover(db, handover_id)
+    if handover.status != STATUS_DRAFT:
+        raise AppError(
+            409,
+            "confirmed_immutable",
+            "This handover is confirmed and can no longer be edited.",
+            speak_text="This handover is already confirmed and cannot be discarded.",
+        )
+    db.delete(handover)
+    db.commit()
+    logger.info("draft_discarded handover_id=%s", handover_id)
 
 
 def get_handover(db: Session, handover_id) -> Handover:
@@ -791,6 +936,11 @@ def _pending(handover: Handover) -> Clarification | None:
         return None
     pending.sort(key=lambda item: item.created_at)
     return pending[0]
+
+
+def _normalize_wording(text: str) -> str:
+    cleaned = re.sub(r"[^\w\s]", " ", text.lower(), flags=re.UNICODE)
+    return re.sub(r"\s+", " ", cleaned).strip()
 
 
 def _ensure_editable(handover: Handover, expected_revision: int) -> None:

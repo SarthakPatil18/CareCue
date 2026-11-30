@@ -1,14 +1,28 @@
+export type AssignedPatient = {
+  id: string
+  name: string
+  description: string
+}
+
+export type AssignedCaregiver = {
+  id: string
+  name: string
+  shift_label: string
+}
+
 export type Caregiver = {
   id: string
   name: string
   shift_label: string
   languages: string[]
+  assigned_patients: AssignedPatient[]
 }
 
 export type CareRecipient = {
   id: string
   name: string
   description: string
+  assigned_caregivers: AssignedCaregiver[]
 }
 
 export type Observation = {
@@ -234,6 +248,20 @@ export function createDraft(input: {
 
 export function getHandover(id: string) {
   return request<Handover>(`/api/v1/handovers/${id}`)
+}
+
+export function appendUtterance(
+  id: string,
+  input: { transcript: string; expected_revision: number },
+) {
+  return request<{ duplicate: boolean; handover: Handover; speak_text: string }>(
+    `/api/v1/handovers/${id}/utterances`,
+    { method: 'POST', body: JSON.stringify(input) },
+  )
+}
+
+export function discardDraft(id: string) {
+  return request<null>(`/api/v1/handovers/${id}`, { method: 'DELETE' })
 }
 
 export function getSummary(id: string) {

@@ -145,6 +145,71 @@ def test_mixed_language_clauses():
     assert grouped["fluids"][0].quantity_text == "ek glass"
 
 
+def test_spoken_examples_land_in_the_documented_categories():
+    cases = {
+        "He drank water.": ("fluids", None),
+        "She drank two glasses of water.": ("fluids", "two glasses"),
+        "He ate his food.": ("meals", None),
+        "She ate half a bowl of khichdi.": ("meals", "half a bowl"),
+        "She finished her lunch.": ("meals", None),
+        "He slept for an hour.": ("rest_sleep", "an hour"),
+        "She needed help walking.": ("mobility", None),
+        "He went to the bathroom twice.": ("bathroom", "twice"),
+    }
+    for text, (category, quantity) in cases.items():
+        result = parse_transcript(text)
+        assert [item.category for item in result.observations] == [category], text
+        assert result.observations[0].quantity_text == quantity, text
+        assert result.observations[0].record_state == "recorded"
+        assert result.unclassified == []
+
+
+def test_one_sentence_can_fill_meals_fluids_and_rest():
+    result = parse_transcript("She ate lunch, drank one glass of water and slept for an hour.")
+    grouped = _by_category(result)
+    assert set(grouped) == {"meals", "fluids", "rest_sleep"}
+    assert grouped["fluids"][0].quantity_text == "one glass"
+    assert grouped["rest_sleep"][0].quantity_text == "an hour"
+    assert grouped["meals"][0].quantity_text is None
+
+
+def test_pronouns_do_not_change_what_was_said():
+    result = parse_transcript("They drank water. She ate lunch. He slept for an hour.")
+    assert [item.category for item in result.observations] == ["fluids", "meals", "rest_sleep"]
+    assert result.observations[0].quantity_text is None
+
+
+def test_negation_is_not_a_completed_meal():
+    result = parse_transcript("She did not eat.")
+    assert len(result.observations) == 1
+    assert result.observations[0].category == "meals"
+    assert result.observations[0].record_state == "explicitly_did_not_happen"
+    assert result.observations[0].quantity_text is None
+
+
+def test_questions_and_future_instructions_are_not_intake():
+    question = parse_transcript("Did she drink water?")
+    assert question.observations == []
+    assert question.unclassified[0].reason == "question_not_recorded"
+    later = parse_transcript("Give her water later.")
+    assert later.observations == []
+    assert later.unclassified[0].reason == "instruction_not_recorded"
+
+
+def test_walking_toward_a_bathroom_is_not_a_visit():
+    result = parse_transcript("She was walking towards the bathroom.")
+    assert [item.category for item in result.observations] == ["mobility"]
+    assert result.unclassified == []
+
+
+def test_plain_water_does_not_invent_an_amount():
+    result = parse_transcript("He drank water.")
+    fluid = result.observations[0]
+    assert fluid.quantity_text is None
+    assert fluid.item_text == "water"
+    assert "ml" not in fluid.source_wording
+
+
 def test_parser_source_has_no_unit_conversion_table():
     source = Path("app/parser.py").read_text(encoding="utf-8")
     assert "millilitre" not in source.lower()

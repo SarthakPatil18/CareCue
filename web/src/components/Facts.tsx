@@ -1,16 +1,37 @@
 import type { Handover } from '../api'
 import { isIndic, stateLabel } from '../format'
 
-export function Facts({ handover }: { handover: Handover }) {
+const CLARIFY_REASONS = new Set([
+  'question_not_recorded',
+  'instruction_not_recorded',
+  'conditional_not_recorded',
+  'clinical_language_not_interpreted',
+])
+
+export function Facts({
+  handover,
+  freshCategories,
+}: {
+  handover: Handover
+  freshCategories?: ReadonlySet<string>
+}) {
   const open = handover.ambiguities.filter((item) => item.status === 'unresolved')
+  const needsClarification = handover.unclassified.filter((item) => CLARIFY_REASONS.has(item.reason))
+  const unclassified = handover.unclassified.filter((item) => !CLARIFY_REASONS.has(item.reason))
   return (
     <div>
       <ul className="facts">
         {handover.categories.map((category) => (
-          <li key={category.category} className="fact">
+          <li
+            key={category.category}
+            className={freshCategories?.has(category.category) ? 'fact fact-fresh' : 'fact'}
+          >
             <div>
               <p className="fact-name">{category.label}</p>
-              <p className="fact-state">{stateLabel(category.state)}</p>
+              <p className="fact-state">
+                {stateLabel(category.state)}
+                {freshCategories?.has(category.category) ? <span className="fresh-mark"> Updated</span> : null}
+              </p>
             </div>
             <div className="fact-body">
               {category.observations.length > 0 ? (
@@ -34,11 +55,24 @@ export function Facts({ handover }: { handover: Handover }) {
           </li>
         ))}
       </ul>
-      {handover.unclassified.length > 0 ? (
+      {needsClarification.length > 0 ? (
         <div className="kept">
-          <p className="fact-name">Kept, not classified</p>
+          <p className="fact-name">Needs clarification</p>
           <ul>
-            {handover.unclassified.map((segment) => (
+            {needsClarification.map((segment) => (
+              <li key={segment.id} className={isIndic(segment.source_wording) ? 'text-indic' : undefined}>
+                {segment.source_wording}
+                <span className="qty"> · {reasonLabel(segment.reason)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {unclassified.length > 0 ? (
+        <div className="kept">
+          <p className="fact-name">Unclassified</p>
+          <ul>
+            {unclassified.map((segment) => (
               <li key={segment.id} className={isIndic(segment.source_wording) ? 'text-indic' : undefined}>
                 {segment.source_wording}
               </li>
@@ -58,6 +92,14 @@ export function Facts({ handover }: { handover: Handover }) {
       ) : null}
     </div>
   )
+}
+
+function reasonLabel(reason: string): string {
+  if (reason === 'question_not_recorded') return 'Question, not recorded'
+  if (reason === 'instruction_not_recorded') return 'Instruction, not recorded'
+  if (reason === 'conditional_not_recorded') return 'Conditional, not recorded'
+  if (reason === 'clinical_language_not_interpreted') return 'Clinical wording, not interpreted'
+  return 'Needs a clearer phrase'
 }
 
 function emptyCopy(state: string): string {

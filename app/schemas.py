@@ -23,11 +23,24 @@ class ErrorResponse(BaseModel):
     error: ErrorBody
 
 
+class AssignedPatientOut(BaseModel):
+    id: str
+    name: str
+    description: str
+
+
+class AssignedCaregiverOut(BaseModel):
+    id: str
+    name: str
+    shift_label: str
+
+
 class CaregiverOut(BaseModel):
     id: str
     name: str
     shift_label: str
     languages: list[str]
+    assigned_patients: list[AssignedPatientOut] = []
 
 
 class CaregiverList(BaseModel):
@@ -39,6 +52,7 @@ class CareRecipientOut(BaseModel):
     id: str
     name: str
     description: str
+    assigned_caregivers: list[AssignedCaregiverOut] = []
 
 
 class CareRecipientList(BaseModel):
@@ -210,6 +224,28 @@ class SummaryOut(BaseModel):
 
 class CorrectionResponse(BaseModel):
     applied: bool
+    handover: HandoverOut
+    speak_text: str
+
+
+class UtteranceRequest(BaseModel):
+    transcript: str = Field(max_length=20000)
+    expected_revision: int = Field(ge=1)
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "transcript": "She ate lunch, drank one glass of water and slept for an hour.",
+                    "expected_revision": 1,
+                }
+            ]
+        }
+    )
+
+
+class UtteranceResponse(BaseModel):
+    duplicate: bool
     handover: HandoverOut
     speak_text: str
 

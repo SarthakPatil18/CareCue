@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 REASON_UNRECOGNISED = "unrecognised_wording"
 REASON_CLINICAL = "clinical_language_not_interpreted"
 REASON_CONDITIONAL = "conditional_not_recorded"
+REASON_QUESTION = "question_not_recorded"
+REASON_INSTRUCTION = "instruction_not_recorded"
 
 FOOD_ITEMS: list[tuple[str, list[str]]] = [
     ("khichdi", ["khichdi", "khichadi", "khichri", "खिचड़ी", "खिचडी"]),
@@ -24,6 +26,7 @@ FOOD_ITEMS: list[tuple[str, list[str]]] = [
     ("lunch", ["lunch", "jevan", "जेवण"]),
     ("breakfast", ["breakfast", "nashta", "नाश्ता"]),
     ("dinner", ["dinner"]),
+    ("food", ["food", "khana", "खाना"]),
 ]
 
 FLUID_ITEMS: list[tuple[str, list[str]]] = [
@@ -55,6 +58,7 @@ MEAL_VERBS = [
     "खाई",
     "खाया",
 ]
+COMPLETION_VERBS = ["finished", "finish", "completed", "complete", "had"]
 DRINK_VERBS = [
     "drinking",
     "drunk",
@@ -165,6 +169,27 @@ NEGATION_RE = re.compile(
 )
 NOT_ONLY_RE = re.compile(r"\bnot only\b", re.IGNORECASE)
 CONDITIONAL_RE = re.compile(r"^\s*(?:if|agar|yadi|jar|अगर|जर)\b", re.IGNORECASE)
+QUESTION_RE = re.compile(
+    r"^(?:did|does|do|has|have|is|are|was|were|what|when|where|why|how|which|who|can|could|should|would|kya|kaay|kay)\b",
+    re.IGNORECASE,
+)
+NEGATED_AUX_RE = re.compile(
+    r"^(?:did|does|do|has|have|is|are|was|were)\s+not\b",
+    re.IGNORECASE,
+)
+PLAN_RE = re.compile(
+    r"\b(?:later|afterwards|afterward|will|going to|baad mein|baad me|nantar)\b|बाद में|नंतर",
+    re.IGNORECASE,
+)
+LEADING_PLAN_RE = re.compile(r"^(?:tomorrow|tonight|later)\b", re.IGNORECASE)
+IMPERATIVE_RE = re.compile(
+    r"^(?:please\s+)?(?:give|offer|serve|feed|remind|do not|don't|never)\b",
+    re.IGNORECASE,
+)
+VISIT_COUNT_RE = re.compile(
+    r"\b(?:once|twice|thrice|(?:one|two|three|four)\s+times)\b",
+    re.IGNORECASE,
+)
 CLINICAL_RE = re.compile(
     r"\b(?:tablet|tablets|medicine|medication|dose|dosage|dawai|davai|dava|goli|insulin|diagnosis|bp|sugar)\b|blood pressure|औषध|गोळी|दवाई|टेबलेट",
     re.IGNORECASE,
@@ -223,6 +248,7 @@ def _alternation(words: list[str]) -> re.Pattern[str]:
 
 
 MEAL_VERB_RE = _alternation(MEAL_VERBS)
+COMPLETION_RE = _alternation(COMPLETION_VERBS)
 DRINK_VERB_RE = _alternation(DRINK_VERBS)
 REST_RE = _alternation(REST_WORDS)
 MOBILITY_RE = _alternation(MOBILITY_WORDS)
@@ -310,11 +336,21 @@ def split_clauses(transcript: str) -> list[str]:
     return clauses
 
 
+def _is_question(clause: str) -> bool:
+    if NEGATED_AUX_RE.search(clause):
+        return False
+    return QUESTION_RE.search(clause) is not None
+
+
 def classify_clause(
     clause: str,
 ) -> tuple[list[ParsedObservation], ParsedSegment | None]:
     if CONDITIONAL_RE.search(clause):
         return [], ParsedSegment(clause, REASON_CONDITIONAL, 0)
+    if _is_question(clause):
+        return [], ParsedSegment(clause, REASON_QUESTION, 0)
+    if PLAN_RE.search(clause) or LEADING_PLAN_RE.search(clause) or IMPERATIVE_RE.search(clause):
+        return [], ParsedSegment(clause, REASON_INSTRUCTION, 0)
 
     clinical = CLINICAL_RE.search(clause) is not None
     observations = _category_observations(clause)
@@ -336,8 +372,9 @@ def _category_observations(clause: str) -> list[ParsedObservation]:
     food_surface, food_canonical = _find_items(clause, FOOD_ITEMS)
     fluid_surface, fluid_canonical = _find_items(clause, FLUID_ITEMS)
     quantity = find_quantity(clause)
-    meal_verb = MEAL_VERB_RE.search(clause) is not None
-    drink_verb = DRINK_VERB_RE.search(clause) is not None
+    completion = COMPLETION_RE.search(clause) is not None
+    meal_verb = MEAL_VERB_RE.search(clause) is not None or (completion and food_surface is not None)
+    drink_verb = DRINK_VERB_RE.search(clause) is not None or (completion and fluid_surface is not None)
     rest = REST_RE.search(clause) is not None
     mobility = MOBILITY_RE.search(clause) is not None or MOBILITY_DESTINATION_RE.search(clause) is not None
     bathroom = BATHROOM_VISIT_RE.search(clause) is not None
@@ -370,7 +407,17 @@ def _category_observations(clause: str) -> list[ParsedObservation]:
     if rest:
         found.append(_make_observation(clause, "rest_sleep", negative, _rest_quantity(quantity), None, None))
     if bathroom:
-        found.append(_make_observation(clause, "bathroom", negative, None, None, None))
+        visit_count = VISIT_COUNT_RE.search(clause)
+        found.append(
+            _make_observation(
+                clause,
+                "bathroom",
+                negative,
+                None if negative or visit_count is None else visit_count.group(0),
+                None,
+                None,
+            )
+        )
     if mobility:
         found.append(_make_observation(clause, "mobility", negative, None, None, None))
     return found

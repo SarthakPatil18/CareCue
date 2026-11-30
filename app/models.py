@@ -16,10 +16,10 @@ CATEGORIES = (
     "other",
 )
 CATEGORY_LABELS = {
-    "meals": "Meals",
+    "meals": "Food / Meals",
     "fluids": "Fluids",
-    "rest_sleep": "Rest/sleep",
-    "bathroom": "Bathroom visits",
+    "rest_sleep": "Rest / Sleep",
+    "bathroom": "Bathroom",
     "mobility": "Mobility",
     "other": "Other observations",
 }
@@ -84,6 +84,10 @@ class CareRecipient(Base):
         back_populates="care_recipient",
         passive_deletes=True,
     )
+    assignments: Mapped[list["CaregiverAssignment"]] = relationship(
+        back_populates="care_recipient",
+        passive_deletes=True,
+    )
 
 
 class Caregiver(Base):
@@ -96,6 +100,26 @@ class Caregiver(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
 
     handovers: Mapped[list["Handover"]] = relationship(back_populates="caregiver")
+    assignments: Mapped[list["CaregiverAssignment"]] = relationship(
+        back_populates="caregiver",
+        passive_deletes=True,
+    )
+
+
+class CaregiverAssignment(Base):
+    """Which fictional caregivers are assigned to which fictional patients."""
+
+    __tablename__ = "caregiver_assignments"
+
+    caregiver_id: Mapped[str] = mapped_column(
+        ForeignKey("caregivers.id", ondelete="CASCADE"), primary_key=True
+    )
+    care_recipient_id: Mapped[str] = mapped_column(
+        ForeignKey("care_recipients.id", ondelete="CASCADE"), primary_key=True
+    )
+
+    caregiver: Mapped[Caregiver] = relationship(back_populates="assignments")
+    care_recipient: Mapped[CareRecipient] = relationship(back_populates="assignments")
 
 
 class Handover(Base):

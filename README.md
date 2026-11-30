@@ -79,9 +79,14 @@ A fresh database contains:
 | Care recipient Asha tai | `11111111-1111-4111-8111-111111111111` |
 | Caregiver Meena Deshmukh, day shift | `22222222-2222-4222-8222-222222222222` |
 | Caregiver Imran Shaikh, evening shift | `33333333-3333-4333-8333-333333333333` |
-| One confirmed handover by Meena | `44444444-4444-4444-8444-444444444444` |
+| One confirmed handover by Meena, for Asha tai | `44444444-4444-4444-8444-444444444444` |
+| Patient Ramesh kaka, he/him, evening, assigned to Imran | `55555555-5555-4555-8555-555555555555` |
+| Patient Lata bai, she/her, assigned to Meena, no confirmed handover | `66666666-6666-4666-8666-666666666666` |
+| One confirmed handover by Imran, for Ramesh kaka | `77777777-7777-4777-8777-777777777777` |
 
-Seeding runs once, at process startup, and is recorded in `app_meta`. Later requests do not insert those rows again, including after a row has been deleted. `POST /api/v1/demo/reset` rebuilds the directory only when `SAATHNOTE_DEMO_RESET_ENABLED=true`.
+Seeding runs once, at process startup, and is recorded in `app_meta`. A second marker, `demo_directory_v2`, adds Ramesh kaka, Lata bai, and the caregiver assignments on the next startup of an older database, then does not insert them again. Deleting a patient and restarting does not recreate that patient. `POST /api/v1/demo/reset` rebuilds the directory only when `SAATHNOTE_DEMO_RESET_ENABLED=true`.
+
+Meena is assigned to Asha tai and Lata bai. Imran is assigned to Asha tai and Ramesh kaka. Ramesh kaka's saved handover says he drank two cups of tea and needed help walking. Lata bai has no confirmed handover.
 
 The previous handover says Asha tai ate a small bowl of dal rice, drank one glass of water, and rested for one hour in the afternoon. It does not mention bathroom visits.
 
@@ -92,9 +97,13 @@ Clients should still call the list endpoints. Do not assume an id exists after a
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/health` | Process and database health |
-| GET | `/api/v1/caregivers` | Fictional caregivers |
-| GET | `/api/v1/care-recipients` | Fictional care recipients |
+| GET | `/api/v1/caregivers` | Fictional caregivers and assigned patients |
+| GET | `/api/v1/caregivers/{id}` | One caregiver |
+| GET | `/api/v1/care-recipients` | Fictional patients and assigned caregivers |
+| GET | `/api/v1/care-recipients/{id}` | One patient |
 | POST | `/api/v1/handovers/drafts` | Parse a transcript into a draft |
+| POST | `/api/v1/handovers/{id}/utterances` | Append one finished phrase without confirming |
+| DELETE | `/api/v1/handovers/{id}` | Discard a draft |
 | GET | `/api/v1/handovers/{id}` | Read a draft or confirmed handover |
 | POST | `/api/v1/handovers/{id}/corrections` | Apply one correction |
 | POST | `/api/v1/handovers/{id}/clarifications` | Answer the pending question |
@@ -110,7 +119,7 @@ Request and response examples, voice states, and error handling are in [docs/fro
 
 A handover has an id, caregiver, care recipient, status (`draft` or `confirmed`), the original transcript, a revision number, structured observations, unclassified wording, ambiguities, clarification history, correction history, and created, updated, and confirmed timestamps. Timestamps are UTC and are returned as timezone-aware ISO 8601 with a `+00:00` offset.
 
-Observation categories are meals, fluids, rest/sleep, bathroom visits, mobility, and other observations. Each category shown to the client is one of: not recorded, explicitly did not happen, recorded, unknown, or mixed. Amounts stay in the attendant's words. "One glass" is never rewritten as millilitres.
+Observation categories are meals (shown as Food / Meals), fluids, rest/sleep (shown as Rest / Sleep), bathroom, mobility, and other observations. Each category shown to the client is one of: not recorded, explicitly did not happen, recorded, unknown, or mixed. Amounts stay in the attendant's words. "One glass" is never rewritten as millilitres. A finished phrase is categorised by the parser on the server. Placing it updates the draft and does not confirm the handover.
 
 ## Security
 
