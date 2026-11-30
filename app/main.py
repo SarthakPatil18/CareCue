@@ -4,6 +4,7 @@ The browser records speech and turns it into text. This process accepts that
 text. It does not store or transcribe audio.
 """
 
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -70,7 +71,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     dist = Path(__file__).resolve().parents[1] / "web" / "dist"
     index = dist / "index.html"
-    if settings.serve_ui and index.is_file():
+    serve_ui = settings.serve_ui or bool(os.environ.get("VERCEL"))
+    frontend = getattr(app, "frontend", None)
+    if serve_ui and index.is_file() and callable(frontend):
+        frontend("/", directory=str(dist), fallback="index.html")
+    elif serve_ui and index.is_file():
         _mount_ui(app, dist, index)
     else:
         @app.get("/", include_in_schema=False)

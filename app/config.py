@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -13,7 +14,9 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    database_url: str = "sqlite:///./data/saathnote.db"
+    database_url: str = (
+        "sqlite:////tmp/saathnote.db" if os.environ.get("VERCEL") else "sqlite:///./data/saathnote.db"
+    )
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     demo_reset_enabled: bool = False
     log_level: str = "INFO"
