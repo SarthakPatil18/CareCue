@@ -18,7 +18,7 @@ Files are bundled with Fontsource. Tight tracking (`-0.04em` on display type, `-
 
 ## Colour and shape
 
-Chrome stays on the supplied tokens: canvas `#F7F4ED`, surface `#FFFFFF`, ink `#000000`, muted ink `#6E6962`, border `#DDD6CB`. Primary actions are black pills with paper-coloured text. Secondary actions are white pills with a hairline border. Panels use a 1.5rem radius. The landing sequence uses the same tokens, with a soft shadow only on its illustrative cards.
+Chrome stays on the supplied tokens: canvas `#F7F4ED`, surface `#FFFFFF`, ink `#000000`, muted ink `#6E6962`, border `#DDD6CB`. Primary actions are black pills with paper-coloured text. Secondary actions are white pills with a hairline border. Panels use a 1.5rem radius. The landing sequence uses the same tokens, with a soft shadow only on its illustrative cards. The one extra landing colour is the existing olive `#B7B39B`, used for the step marks and the section marks.
 
 ## Motion
 
