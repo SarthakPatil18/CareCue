@@ -10,6 +10,7 @@
   --image-lilac: #d4a7d7;
   --image-rose: #e3c0bd;
   --image-olive: #b7b39b;
+  --accent: #7d8a58;
   --font-ui: 'Outfit', 'Noto Sans Devanagari', sans-serif;
   --font-mark: 'Syne', 'Outfit', sans-serif;
   --radius-pill: 999px;
@@ -202,7 +203,7 @@ a { color: inherit; }
   height: 1.55rem;
   padding: 0 0.4rem;
   border-radius: var(--radius-pill);
-  background: var(--image-olive);
+  background: var(--accent);
   color: var(--ink);
   font-size: 0.78rem;
   letter-spacing: 0.06em;
@@ -223,7 +224,7 @@ a { color: inherit; }
   height: 0.55rem;
   margin-right: 0.45rem;
   border-radius: 2px;
-  background: var(--image-olive);
+  background: var(--accent);
 }
 
 .shift-steps p,
@@ -668,10 +669,77 @@ a { color: inherit; }
 
 .app-bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 0.8rem 1.25rem;
   padding-bottom: 0.75rem;
+}
+
+.profile { position: relative; }
+
+.profile-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 44px;
+  padding: 0.2rem 0.85rem 0.2rem 0.2rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.profile-mark {
+  display: grid;
+  width: 2.15rem;
+  height: 2.15rem;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.profile-name { font-weight: 500; }
+
+.profile-panel {
+  position: absolute;
+  top: calc(100% + 0.45rem);
+  right: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  width: min(18.5rem, calc(100vw - 2rem));
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 1.25rem;
+}
+
+.profile-panel .block-title { margin-top: 0.7rem; }
+
+.profile-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  width: 100%;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.profile-choice {
+  width: 100%;
+  text-align: left;
+}
+
+.profile-choice.is-selected {
+  border-color: var(--accent);
+  background: var(--surface);
+  color: var(--ink);
 }
 
 .brand {

@@ -103,6 +103,8 @@ export function Dashboard() {
   const [speechField, setSpeechField] = useState<SpeechField>('transcript')
   const [freshCategories, setFreshCategories] = useState<Set<string>>(new Set())
   const [pendingSwitch, setPendingSwitch] = useState<CareRecipient | null>(null)
+  const [profileOpen, setProfileOpen] = useState(false)
+  const profileRef = useRef<HTMLDivElement>(null)
   transcriptRef.current = transcript
   clarificationRef.current = clarificationText
   correctionRef.current = correctionText
@@ -213,6 +215,22 @@ export function Dashboard() {
       if (freshTimer.current) window.clearTimeout(freshTimer.current)
     }
   }, [])
+
+  useEffect(() => {
+    if (!profileOpen) return
+    const close = (event: PointerEvent) => {
+      if (!profileRef.current?.contains(event.target as Node)) setProfileOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setProfileOpen(false)
+    }
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [profileOpen])
 
   useEffect(() => {
     const onPop = () => {
@@ -380,6 +398,15 @@ export function Dashboard() {
     openPatient(patient, mode)
   }
   requestPatientRef.current = requestPatient
+
+  function chooseCaregiver(id: string) {
+    if (draftRef.current) return
+    setCaregiverId(id)
+    writeDesk(
+      { section, caregiverId: id, patientId: recipientRef.current?.id ?? null },
+      'replace',
+    )
+  }
 
   function chooseSection(next: DeskSection) {
     setSection(next)
@@ -669,12 +696,12 @@ export function Dashboard() {
   })
   const micNote = micMessage(voice.supported, voice.micError)
   const selectedCaregiver = caregivers.find((person) => person.id === caregiverId) ?? null
+  const profileCaregiver =
+    caregivers.find((person) => person.id === (draft?.caregiver_id ?? caregiverId)) ?? null
+  const profileChoices = recipient ? recipient.assigned_caregivers : caregivers
   const pending = draft?.pending_clarification ?? null
   const indicInput = lang !== 'en'
   const assigned = recipient?.assigned_caregivers ?? []
-  const workspaceCaregiver = draft
-    ? { id: draft.caregiver_id, name: draft.caregiver_name, shift_label: '' }
-    : (assigned.find((person) => person.id === caregiverId) ?? assigned[0] ?? null)
 
   return (
     <main className="desk" id="workspace" aria-busy={loading || busy}>
@@ -701,6 +728,59 @@ export function Dashboard() {
           <TextLink className="brand" to="/">
             SaathNote
           </TextLink>
+          {profileCaregiver ? (
+            <div className="profile" ref={profileRef}>
+              <button
+                type="button"
+                className="profile-button"
+                aria-expanded={profileOpen}
+                aria-controls="profile-panel"
+                onClick={() => setProfileOpen((open) => !open)}
+              >
+                <span className="profile-mark" aria-hidden="true">
+                  {initials(profileCaregiver.name)}
+                </span>
+                <span className="profile-name">{profileCaregiver.name}</span>
+              </button>
+              {profileOpen ? (
+                <div id="profile-panel" className="profile-panel" role="region" aria-label="Profile">
+                  <p className="status">Profile</p>
+                  <h2 className="block-title">{profileCaregiver.name}</h2>
+                  <p>{profileCaregiver.shift_label}</p>
+                  <p className="meta">
+                    Languages:{' '}
+                    {profileCaregiver.languages
+                      .map((code) => LANGUAGES.find((item) => item.id === code)?.label ?? code)
+                      .join(', ') || 'Not listed'}
+                  </p>
+                  <h3 className="block-title">Record as</h3>
+                  {draft ? (
+                    <p className="hint">This draft stays with {profileCaregiver.name}.</p>
+                  ) : null}
+                  <ul className="profile-list">
+                    {profileChoices.map((person) => (
+                      <li key={person.id}>
+                        <button
+                          type="button"
+                          className={
+                            person.id === profileCaregiver.id
+                              ? 'person profile-choice is-selected'
+                              : 'person profile-choice'
+                          }
+                          aria-current={person.id === profileCaregiver.id ? 'true' : undefined}
+                          disabled={Boolean(draft) && person.id !== profileCaregiver.id}
+                          onClick={() => chooseCaregiver(person.id)}
+                        >
+                          {person.name}
+                          <span className="qty"> · {person.shift_label}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </header>
         {loadError ? (
           <section className="panel">
@@ -761,43 +841,18 @@ export function Dashboard() {
                   <h1 id="record-heading" className="section-title">
                     {recipient.name}
                   </h1>
-                  <p className="instruction">{recipient.description}</p>
-                  <p className="meta">
-                    Caregiver: {workspaceCaregiver?.name ?? 'None assigned'}
-                    {draft ? ` · revision ${draft.revision}` : ''}
-                  </p>
-                  {assigned.length > 0 ? (
-                    <label className="caregiver">
-                      <span>Caregiver</span>
-                      <select
-                        value={draft?.caregiver_id ?? caregiverId ?? assigned[0].id}
-                        disabled={Boolean(draft)}
-                        onChange={(event) => setCaregiverId(event.target.value)}
-                      >
-                        {assigned.map((person) => (
-                          <option key={person.id} value={person.id}>
-                            {person.name} · {person.shift_label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ) : (
+                  {draft ? <p className="meta">Revision {draft.revision}</p> : null}
+                  {assigned.length === 0 ? (
                     <p className="hint">No caregiver is assigned to this patient.</p>
-                  )}
+                  ) : null}
                   {phase === 'saved' ? (
                     <p className="hint">
                       The last handover is saved. The next caregiver can ask about it, or you can record another.
                     </p>
                   ) : null}
-                  <p className="instruction">
-                    Hold Record handover and speak what happened. Each finished phrase is placed into the draft.
-                    Nothing is saved until you confirm.
-                  </p>
+                  <p className="instruction">Nothing is saved until you confirm.</p>
                   <LanguagePicker lang={lang} onChange={setLang} />
-                  <p className="hint">
-                    Recognition uses the selected language only. Mixed speech may need the typed box. Accent support
-                    is not claimed. The matcher covers a fixed word list, not every sentence.
-                  </p>
+                  <p className="hint">Recognition uses the selected language only.</p>
                   {micNote ? <p className="hint">{micNote}</p> : null}
                   <HoldToTalk
                     label={voice.listening && speechField === 'transcript' ? 'Release to finish' : 'Record handover'}
@@ -811,9 +866,7 @@ export function Dashboard() {
                       <p className={isIndic(draft.original_transcript) ? 'committed text-indic' : 'committed'}>
                         {draft.original_transcript}
                       </p>
-                    ) : (
-                      <p className="hint">Completed phrases appear here after the service places them.</p>
-                    )}
+                    ) : null}
                     {voice.listening && speechField === 'transcript' && voice.interim ? (
                       <p className="interim">Hearing: {voice.interim}</p>
                     ) : null}
@@ -1306,6 +1359,14 @@ function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
     (value) => ({ ok: true, value }),
     (error: unknown) => ({ ok: false, error }),
   )
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  return parts
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('')
 }
 
 function caregiverFor(patient: CareRecipient, preferred: string | null): string | null {
