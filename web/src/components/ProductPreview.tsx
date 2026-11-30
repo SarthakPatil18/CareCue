@@ -1,9 +1,14 @@
 export function ProductPreview() {
   return (
     <section className="product-preview" aria-labelledby="desk-preview-title">
-      <p id="desk-preview-title" className="product-kicker">
-        The handover desk
-      </p>
+      <div className="preview-heading">
+        <p id="desk-preview-title" className="product-kicker">
+          The handover desk
+        </p>
+        <p className="preview-caption">
+          Ramesh kaka’s evening shift, with the record button beside his last confirmed notes.
+        </p>
+      </div>
       <img
         className="product-frame"
         src="/saathnote-desk.png"

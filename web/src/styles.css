@@ -172,6 +172,85 @@ a { color: inherit; }
 
 .landing-copy .pill { margin-top: 1.6rem; }
 
+.shift-steps {
+  width: min(70rem, 100%);
+  margin: 0 auto 1.25rem;
+}
+
+.shift-steps ol,
+.section-board ul {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shift-steps li,
+.section-board li {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 1.25rem;
+  padding: 1rem 1.05rem 1.05rem;
+}
+
+.shift-steps span {
+  color: var(--muted-ink);
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+}
+
+.shift-steps h3,
+.section-board h3 {
+  margin: 0.35rem 0 0;
+  font-size: 1.05rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.shift-steps p,
+.section-board li p {
+  margin: 0.35rem 0 0;
+  color: var(--muted-ink);
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.band-title {
+  margin: 0;
+  font-size: clamp(1.35rem, 2vw, 1.7rem);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+.preview-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-width: 36rem;
+  margin: 0 auto 0.15rem;
+  text-align: center;
+}
+
+.preview-caption {
+  margin: 0;
+  color: var(--muted-ink);
+}
+
+.section-board { margin-top: 2.4rem; }
+
+.band-note {
+  margin: 0.9rem 0 0;
+  color: var(--muted-ink);
+  text-align: center;
+}
+
+@media (min-width: 760px) {
+  .shift-steps ol { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .section-board ul { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 .preview-reserve {
   width: min(70rem, 100%);
   margin: 0.5rem auto 2.5rem;
