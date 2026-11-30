@@ -6,3 +6,5 @@ data
 .env
 tests
 *.md
+web/node_modules
+web/dist

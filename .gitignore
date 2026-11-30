@@ -8,3 +8,5 @@ data/*.db
 data/*.db-*
 .coverage
 htmlcov/
+web/node_modules/
+web/dist/

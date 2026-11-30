@@ -5,11 +5,12 @@ text. It does not store or transcribe audio.
 """
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from sqlalchemy import text
 
@@ -67,14 +68,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(router)
     app.add_api_route("/health", health, methods=["GET"], response_model=HealthOut, tags=["health"])
 
-    @app.get("/", include_in_schema=False)
-    def root():
-        return {
-            "service": "SaathNote",
-            "health": "/health",
-            "docs": "/docs",
-            "api": "/api/v1",
-        }
+    dist = Path(__file__).resolve().parents[1] / "web" / "dist"
+    index = dist / "index.html"
+    if settings.serve_ui and index.is_file():
+        _mount_ui(app, dist, index)
+    else:
+        @app.get("/", include_in_schema=False)
+        def root():
+            return {
+                "service": "SaathNote",
+                "health": "/health",
+                "docs": "/docs",
+                "api": "/api/v1",
+            }
 
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_exception(request: Request, exc: StarletteHTTPException):
@@ -150,6 +156,35 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     return app
+
+
+def _mount_ui(app: FastAPI, dist: Path, index: Path) -> None:
+    """Serve the built frontend from the same origin as the API."""
+    root = dist.resolve()
+
+    @app.get("/", include_in_schema=False)
+    def spa_index():
+        return FileResponse(index)
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def spa(full_path: str):
+        if full_path == "api" or full_path.startswith("api/") or full_path in {
+            "health",
+            "docs",
+            "redoc",
+            "openapi.json",
+        }:
+            raise StarletteHTTPException(status_code=404, detail="Not found.")
+        candidate = (dist / full_path).resolve()
+        try:
+            candidate.relative_to(root)
+        except ValueError:
+            raise StarletteHTTPException(status_code=404, detail="Not found.") from None
+        if candidate.is_file():
+            return FileResponse(candidate)
+        if "." in Path(full_path).name:
+            raise StarletteHTTPException(status_code=404, detail="Not found.")
+        return FileResponse(index)
 
 
 def health(request: Request):

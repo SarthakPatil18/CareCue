@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     max_body_bytes: int = 65536
     host: str = "0.0.0.0"
     port: int = 8077
+    serve_ui: bool = False
     app_name: str = "SaathNote"
 
     def origin_list(self) -> list[str]:

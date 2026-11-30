@@ -5,8 +5,9 @@ services:
       - "8077:8077"
     environment:
       SAATHNOTE_DATABASE_URL: sqlite:////data/saathnote.db
-      SAATHNOTE_CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      SAATHNOTE_CORS_ORIGINS: http://localhost:4178,http://127.0.0.1:4178,http://localhost:3000,http://127.0.0.1:3000
       SAATHNOTE_DEMO_RESET_ENABLED: "false"
+      SAATHNOTE_SERVE_UI: "true"
       SAATHNOTE_LOG_LEVEL: INFO
       SAATHNOTE_HOST: 0.0.0.0
       SAATHNOTE_PORT: "8077"

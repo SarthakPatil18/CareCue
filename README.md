@@ -12,21 +12,11 @@ This API accepts text. It does not accept audio, it does not transcribe speech, 
 
 Spoken answers are English sentences that quote the attendant's words. The service does not translate a fact into another language.
 
-## Run with Docker
+The browser UI lives in `web/`. It captures speech with the Web Speech API when the browser provides it, shows the transcript, and posts that text here. Playback uses `speechSynthesis` on `speak_text`. There is still no audio upload.
 
-From the repository root:
+## Run the interface and the API
 
-```bash
-docker compose up --build
-```
-
-The API listens on `0.0.0.0:8077`. SQLite is stored in the `saathnote-data` volume at `/data/saathnote.db`. Compose does not require a `.env` file. Demo reset stays off.
-
-- Health: `http://127.0.0.1:8077/health`
-- Interactive docs: `http://127.0.0.1:8077/docs`
-- ReDoc: `http://127.0.0.1:8077/redoc`
-
-## Run without Docker
+Start the API:
 
 ```bash
 python3 -m venv .venv
@@ -37,15 +27,43 @@ mkdir -p data
 python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8077
 ```
 
-`python3 -m app` starts the same server using `SAATHNOTE_HOST` and `SAATHNOTE_PORT` (defaults `0.0.0.0` and `8077`).
+In another terminal, start the interface. It proxies `/api` and `/health` to the API, so the browser never calls a localhost backend URL:
 
-Configuration is read from the environment and, when present, `.env`. See `.env.example`. No API key is required.
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Open `http://127.0.0.1:4178`. Enter SaathNote, pick a caregiver, and record or type a handover. `npm run build` typechecks and writes `web/dist`. `npm run preview` serves that build on the same port, with the same proxy.
+
+`SAATHNOTE_SERVE_UI=true` makes the API serve `web/dist` on the same origin. Leave it false while the Vite dev server is running. Direct `/app` refresh works in both setups.
+
+## Run with Docker
+
+Docker builds the interface and serves it with the API.
+
+From the repository root:
+
+```bash
+docker compose up --build
+```
+
+The service listens on `0.0.0.0:8077`. With the image build, that same origin opens the interface. SQLite is stored in the `saathnote-data` volume at `/data/saathnote.db`. Compose does not require a `.env` file. Demo reset stays off.
+
+- Interface: `http://127.0.0.1:8077`
+- Health: `http://127.0.0.1:8077/health`
+- Interactive docs: `http://127.0.0.1:8077/docs`
+- ReDoc: `http://127.0.0.1:8077/redoc`
+
+`python3 -m app` starts the API using `SAATHNOTE_HOST` and `SAATHNOTE_PORT` (defaults `0.0.0.0` and `8077`). It does not build the interface. Configuration is read from the environment and, when present, `.env`. See `.env.example`. No API key is required.
 
 ## Tests
 
 ```bash
 python3 -m pytest
 python3 scripts/smoke_test.py
+cd web && npm run lint && npm run build
 ```
 
 Start the API before the smoke test. The script reads caregiver and recipient ids from the API, creates a draft, changes "one glass" to "two glasses", confirms that revision, reads the saved handover, and checks a water question plus a question about something the handover does not mention.
