@@ -1,6 +1,6 @@
 # SaathNote visual notes
 
-The interface follows the supplied Cosmos-inspired system: a paper canvas, black type, generous space, and colour only in small abstract tiles. It is not a copy of the Cosmos logo or homepage, and it does not add the reference’s comparison row, shop, or dark product shell.
+The interface follows the supplied Cosmos-inspired system: a paper canvas, black type, and generous space. It is not a copy of the Cosmos logo or homepage, and it does not add the reference’s comparison row, shop, or dark product shell.
 
 The live cosmos.so page fetched during this work returned a member directory, not the paper-and-tile marketing composition. The supplied design notes and the reference screenshot are the visual source.
 
@@ -18,13 +18,11 @@ Files are bundled with Fontsource. Tight tracking (`-0.04em` on display type, `-
 
 ## Colour and shape
 
-Chrome stays on the supplied tokens: canvas `#F7F4ED`, surface `#FFFFFF`, ink `#000000`, muted ink `#6E6962`, border `#DDD6CB`. Primary actions are black pills with paper-coloured text. Secondary actions are white pills with a hairline border. Panels use a 1.5rem radius and no drop shadow. Blue, lilac, rose, and olive appear only inside the decorative landing tiles.
-
-The tiles are original abstract drawings. They are not photographs, not patient images, and not controls.
+Chrome stays on the supplied tokens: canvas `#F7F4ED`, surface `#FFFFFF`, ink `#000000`, muted ink `#6E6962`, border `#DDD6CB`. Primary actions are black pills with paper-coloured text. Secondary actions are white pills with a hairline border. Panels use a 1.5rem radius. The landing sequence uses the same tokens, with a soft shadow only on its illustrative cards.
 
 ## Motion
 
-Landing type rises in about 280ms. Tiles drift a few pixels. Route changes fade in about 220ms. A listening button shows a steady outline, not a fake volume meter. `prefers-reduced-motion: reduce` removes animation. Hidden tabs pause the tile drift.
+Landing type rises in about 280ms. The hero then plays one illustrative handover, about 7.5 seconds, and holds the confirmed card. Replay starts that sequence again. It does not record audio. `prefers-reduced-motion: reduce` shows the confirmed illustration without playback. A hidden tab or an offscreen sequence pauses the clock. Route changes fade in about 220ms. A listening button on the desk shows a steady outline, not a fake volume meter.
 
 ## Voice in the interface
 
