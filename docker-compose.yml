@@ -1,0 +1,30 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8077:8077"
+    environment:
+      SAATHNOTE_DATABASE_URL: sqlite:////data/saathnote.db
+      SAATHNOTE_CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      SAATHNOTE_DEMO_RESET_ENABLED: "false"
+      SAATHNOTE_LOG_LEVEL: INFO
+      SAATHNOTE_HOST: 0.0.0.0
+      SAATHNOTE_PORT: "8077"
+    volumes:
+      - saathnote-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8077/health')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  saathnote-data:
