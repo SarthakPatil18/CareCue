@@ -113,15 +113,19 @@ export function Dashboard() {
 
   useEffect(() => {
     let active = true
+    const desk = readDesk()
+    const saved = stored.current
+    const requestedId = desk.patientId || saved.patientId
+    const draftId = saved.draftId
+    const latestRequest = requestedId ? settle(getLatest(requestedId)) : null
+    const draftRequest = draftId ? settle(getHandover(draftId)) : null
+    const summaryRequest = draftId ? settle(getSummary(draftId)) : null
     void (async () => {
       try {
         const [caregiverList, recipientList] = await Promise.all([listCaregivers(), listRecipients()])
         if (!active) return
         const people = caregiverList.caregivers
         const patients = recipientList.care_recipients
-        const desk = readDesk()
-        const saved = stored.current
-        const requestedId = desk.patientId || saved.patientId
         const chosenPatient = patients.find((person) => person.id === requestedId) ?? null
         const preferredCaregiver =
           people.find((person) => person.id === (desk.caregiverId || saved.caregiverId)) ?? people[0] ?? null
@@ -134,53 +138,61 @@ export function Dashboard() {
             : (preferredCaregiver?.id ?? null),
         )
         setRecipient(chosenPatient)
-        if (chosenPatient) {
-          await loadLatest(chosenPatient.id, patientGenRef.current, active)
+        if (chosenPatient && latestRequest) setLatestLoading(true)
+        setLoading(false)
+        const followUps: Promise<void>[] = []
+        if (chosenPatient && latestRequest && requestedId === chosenPatient.id) {
+          followUps.push(
+            applySettledLatest(latestRequest, patientGenRef.current, () => active && patientGenRef.current === 0),
+          )
         }
-        const draftId = saved.draftId
-        if (draftId) {
-          try {
-            const existing = await getHandover(draftId)
-            if (!active) return
-            if (existing.status === 'draft') {
+        if (draftRequest && draftId) {
+          followUps.push(
+            (async () => {
+              const result = await draftRequest
+              if (!active) return
+              if (!result.ok) {
+                const apiError = toApiError(result.error)
+                if (apiError.code !== 'not_found') setActionError(apiError)
+                return
+              }
+              const existing = result.value
+              if (existing.status !== 'draft') return
               const owner = patients.find((person) => person.id === existing.care_recipient_id) ?? null
               const showHere = !chosenPatient || chosenPatient.id === existing.care_recipient_id
               if (showHere && owner) {
                 if (!chosenPatient) {
                   setRecipient(owner)
                   setCaregiverId(existing.caregiver_id)
-                  await loadLatest(owner.id, patientGenRef.current, active)
+                  void loadLatest(owner.id, patientGenRef.current, active)
                 }
                 draftRef.current = existing
                 setDraft(existing)
                 setPhase('review')
                 setTranscript('')
                 setRestored(true)
-                try {
-                  setSummary(await getSummary(existing.id))
-                } catch (summaryError) {
-                  setActionError(toApiError(summaryError))
+                const summary = summaryRequest ? await summaryRequest : await settle(getSummary(existing.id))
+                if (!active) return
+                if (summary.ok) setSummary(summary.value)
+                else {
+                  setActionError(toApiError(summary.error))
                   setSummaryRetry(true)
                 }
               } else {
                 parkedDraftRef.current = existing
                 setParkedDraftId(existing.id)
               }
-            }
-          } catch (error) {
-            if (!active) return
-            const apiError = toApiError(error)
-            if (apiError.code !== 'not_found') setActionError(apiError)
-          }
+            })(),
+          )
         }
+        await Promise.all(followUps)
         if (active) {
           setPersist(true)
-          const patientNow = chosenPatient
           writeDesk(
             {
               section: desk.section,
               caregiverId: preferredCaregiver?.id ?? null,
-              patientId: patientNow?.id ?? null,
+              patientId: chosenPatient?.id ?? null,
             },
             'replace',
           )
@@ -255,6 +267,25 @@ export function Dashboard() {
     setFreshCategories(categories)
     if (freshTimer.current) window.clearTimeout(freshTimer.current)
     freshTimer.current = window.setTimeout(() => setFreshCategories(new Set()), 1600)
+  }
+
+  async function applySettledLatest(
+    request: Promise<Settled<Handover>>,
+    generation: number,
+    stillCurrent: () => boolean,
+  ) {
+    const result = await request
+    if (!stillCurrent() || patientGenRef.current !== generation) return
+    if (result.ok) {
+      setLatest(result.value)
+      setLatestMissing(false)
+    } else {
+      const apiError = toApiError(result.error)
+      setLatest(null)
+      if (apiError.code === 'no_confirmed_handover') setLatestMissing(true)
+      else setActionError(apiError)
+    }
+    if (stillCurrent() && patientGenRef.current === generation) setLatestLoading(false)
   }
 
   async function loadLatest(patientId: string, generation: number, active = true) {
@@ -670,13 +701,7 @@ export function Dashboard() {
           <TextLink className="brand" to="/">
             SaathNote
           </TextLink>
-          <p className="demo-label">Fictional demo</p>
         </header>
-        <p id="demo-note" className="disclaimer">
-          Fictional demo. Records observations—not medical advice or emergency monitoring. A caregiver label is
-          not a sign-in. Pronouns stay with the patient you selected.
-        </p>
-        {loading ? <p className="status">Loading the handover desk.</p> : null}
         {loadError ? (
           <section className="panel">
             <p className="status">Error</p>
@@ -747,7 +772,6 @@ export function Dashboard() {
                       <select
                         value={draft?.caregiver_id ?? caregiverId ?? assigned[0].id}
                         disabled={Boolean(draft)}
-                        aria-describedby="demo-note"
                         onChange={(event) => setCaregiverId(event.target.value)}
                       >
                         {assigned.map((person) => (
@@ -1273,6 +1297,15 @@ function micMessage(supported: boolean, problem: MicProblem | null): string | nu
     return 'The microphone could not be used. Type the handover instead.'
   }
   return null
+}
+
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown }
+
+function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
+  return promise.then(
+    (value) => ({ ok: true, value }),
+    (error: unknown) => ({ ok: false, error }),
+  )
 }
 
 function caregiverFor(patient: CareRecipient, preferred: string | null): string | null {

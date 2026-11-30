@@ -30,4 +30,4 @@ The cube grid turns idle ripples off when `prefers-reduced-motion: reduce` is se
 
 ## Voice in the interface
 
-Caregiver choice is a demo label, not a login. The screen says so. Speech recognition is push-to-talk, one language at a time (`en-IN`, `hi-IN`, `mr-IN`), with a typed fallback always available while recording. The UI does not invent a confidence score and does not claim accent or code-switching support.
+Caregiver choice is a label on the desk, not a login. Speech recognition is push-to-talk, one language at a time (`en-IN`, `hi-IN`, `mr-IN`), with a typed fallback always available while recording. The UI does not invent a confidence score and does not claim accent or code-switching support.

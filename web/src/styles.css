@@ -682,12 +682,6 @@ a { color: inherit; }
 
 .recipient { font-weight: 500; }
 
-.demo-label {
-  margin-left: auto;
-  color: var(--muted-ink);
-  font-size: 0.85rem;
-}
-
 .caregiver {
   display: inline-flex;
   align-items: center;
@@ -705,13 +699,6 @@ a { color: inherit; }
   padding: 0.4rem 2rem 0.4rem 0.9rem;
   color: var(--ink);
   font-weight: 500;
-}
-
-.disclaimer {
-  max-width: 46rem;
-  color: var(--muted-ink);
-  font-size: 0.85rem;
-  line-height: 1.4;
 }
 
 .workspace {
@@ -896,7 +883,6 @@ textarea {
   .sidebar { position: static; flex-direction: row; }
   .nav-item { flex: 1; text-align: center; }
   .workspace { grid-template-columns: 1fr; }
-  .demo-label { margin-left: 0; }
   .fact { grid-template-columns: 1fr; gap: 0.25rem; }
 }
 
