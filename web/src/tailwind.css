@@ -3,4 +3,3 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./components/ui";
 @source "./components/background-cubes-grid-demo.tsx";
-@source "./components/ProductPreview.tsx";

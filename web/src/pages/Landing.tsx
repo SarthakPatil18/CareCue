@@ -1,10 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { HandoverSequence } from '../components/HandoverSequence'
+import { ProductPreview } from '../components/ProductPreview'
 import { TextLink } from '../components/TextLink'
 
-const ProductPreview = lazy(() =>
-  import('../components/ProductPreview').then((module) => ({ default: module.ProductPreview })),
-)
 const BackgroundCubesGridDemo = lazy(() =>
   import('../components/background-cubes-grid-demo').then((module) => ({
     default: module.BackgroundCubesGridDemo,
@@ -59,9 +57,9 @@ export function Landing() {
           SaathNote
         </p>
       </div>
-      <WhenNear className="preview-reserve">
+      <div className="preview-reserve">
         <ProductPreview />
-      </WhenNear>
+      </div>
       <WhenNear className="cube-reserve">
         <BackgroundCubesGridDemo />
       </WhenNear>

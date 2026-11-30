@@ -188,11 +188,14 @@ a { color: inherit; }
 }
 
 .product-frame {
+  display: block;
   aspect-ratio: 16 / 10;
   width: min(100%, 52rem);
   margin: 0.7rem auto 0;
   border: 1px solid var(--border);
   border-radius: 1.25rem;
+  object-fit: cover;
+  background: var(--canvas);
 }
 
 .cube-reserve {
