@@ -24,6 +24,10 @@ Chrome stays on the supplied tokens: canvas `#F7F4ED`, surface `#FFFFFF`, ink `#
 
 Landing type rises in about 280ms. The hero then plays one illustrative handover, about 7.5 seconds, and holds the confirmed card. Replay starts that sequence again. It does not record audio. `prefers-reduced-motion: reduce` shows the confirmed illustration without playback. A hidden tab or an offscreen sequence pauses the clock. Route changes fade in about 220ms. A listening button on the desk shows a steady outline, not a fake volume meter.
 
+Below the wordmark, a chromatic product image shows a local screenshot of the handover desk. Its shader, displacement and tilt are the Aceternity effect. The loading colour passed in is the paper canvas, so the frame does not introduce a new brand colour. Under that, an isometric cube grid is the bottom entry. The cube shaders, geometry, wave timings and easing are the supplied renderer. The section is `isolation: isolate` and `overflow: hidden`, so the canvas stays inside it. Tailwind utilities are loaded without the preflight reset, and only the new visual files are scanned, so the existing stylesheet is unchanged.
+
+The cube grid turns idle ripples off when `prefers-reduced-motion: reduce` is set. Pointer ripples still run. Both canvases pause their frames when the section is offscreen or the tab is hidden. On unmount they disconnect observers and listeners and dispose the geometries, materials, textures and renderer. Forcing the WebGL context to be lost was not kept: React’s development remount reuses the same canvas, and a lost context cannot be created again. If WebGL cannot start, the cube section keeps its flat background colour and the product image stays on the ordinary `<img>`.
+
 ## Voice in the interface
 
 Caregiver choice is a demo label, not a login. The screen says so. Speech recognition is push-to-talk, one language at a time (`en-IN`, `hi-IN`, `mr-IN`), with a typed fallback always available while recording. The UI does not invent a confidence score and does not claim accent or code-switching support.

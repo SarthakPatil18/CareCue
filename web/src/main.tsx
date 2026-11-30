@@ -7,6 +7,7 @@ import '@fontsource/noto-sans-devanagari/devanagari-400.css'
 import '@fontsource/noto-sans-devanagari/devanagari-500.css'
 import '@fontsource/noto-sans-devanagari/latin-400.css'
 import App from './App'
+import './tailwind.css'
 import './styles.css'
 
 const root = document.getElementById('root')
