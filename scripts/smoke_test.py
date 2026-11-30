@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the handover flow against a running SaathNote API.
+"""Exercise the handover flow against a running CareCue API.
 
 IDs are read from the API. Nothing in this script is a generated primary key.
 """

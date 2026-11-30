@@ -27,7 +27,7 @@ export function BackgroundCubesGridDemo() {
         </motion.p>
         <motion.div {...fadeUp(0.8)} className="pointer-events-auto">
           <TextLink id="enter-bottom" className="pill pill-primary" to="/app">
-            Enter SaathNote
+            Enter CareCue
             <span aria-hidden="true">↗</span>
           </TextLink>
         </motion.div>

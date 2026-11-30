@@ -15,7 +15,7 @@ const STATUS_LABEL: Record<string, string> = {
 }
 
 const BLOCKER_LABEL: Record<string, string> = {
-  unresolved_ambiguity: 'A detail is still open. Answer it, or say you don’t know. SaathNote will not choose a value.',
+  unresolved_ambiguity: 'A detail is still open. Answer it, or say you don’t know. CareCue will not choose a value.',
   already_confirmed: 'This handover is already saved.',
 }
 

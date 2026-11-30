@@ -68,9 +68,9 @@ TOPIC_NAME = {
     "bathroom": "bathroom visits",
     "mobility": "mobility",
 }
-TREATMENT_SENTENCE = "SaathNote records observations and does not recommend treatment."
+TREATMENT_SENTENCE = "CareCue records observations and does not recommend treatment."
 UNSUPPORTED_SENTENCE = (
-    "SaathNote can answer from the confirmed handover about food, water, sleep, "
+    "CareCue can answer from the confirmed handover about food, water, sleep, "
     "bathroom visits, mobility, who recorded it, and when it was recorded."
 )
 

@@ -726,7 +726,7 @@ export function Dashboard() {
       <div className="desk-main">
         <header className="app-bar">
           <TextLink className="brand" to="/">
-            SaathNote
+            CareCue
           </TextLink>
           {profileCaregiver ? (
             <div className="profile" ref={profileRef}>
@@ -785,7 +785,7 @@ export function Dashboard() {
         {loadError ? (
           <section className="panel">
             <p className="status">Error</p>
-            <h1 className="section-title">SaathNote cannot reach the service.</h1>
+            <h1 className="section-title">CareCue cannot reach the service.</h1>
             <p className="lede">{loadError.speakText}</p>
             <button type="button" className="pill pill-primary" onClick={() => window.location.reload()}>
               Try again
@@ -917,7 +917,7 @@ export function Dashboard() {
                           {pending.kind === 'missing_category' ? (
                             <p className="hint">You can save without answering. The category stays not recorded.</p>
                           ) : (
-                            <p className="hint">Say the detail, or say you don’t know. SaathNote will not guess.</p>
+                            <p className="hint">Say the detail, or say you don’t know. CareCue will not guess.</p>
                           )}
                           {voice.canSpeak ? (
                             <button

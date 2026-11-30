@@ -11,8 +11,8 @@ export function ProductPreview() {
       </div>
       <img
         className="product-frame"
-        src="/saathnote-desk.png"
-        alt="SaathNote desk for fictional patient Ramesh kaka, ready to record a handover, with his latest confirmed notes on fluids and mobility."
+        src="/carecue-desk.png"
+        alt="CareCue desk for fictional patient Ramesh kaka, ready to record a handover, with his latest confirmed notes on fluids and mobility."
       />
     </section>
   )

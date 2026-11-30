@@ -1,4 +1,4 @@
-# SaathNote visual notes
+# CareCue visual notes
 
 The interface follows the supplied Cosmos-inspired system: a paper canvas, black type, and generous space. It is not a copy of the Cosmos logo or homepage, and it does not add the reference’s comparison row, shop, or dark product shell.
 
@@ -11,7 +11,7 @@ Favorit and Cosmos Oracle are not included. They are commercial families and no 
 | Role | Family | License | Use |
 | --- | --- | --- | --- |
 | Interface and reading text | Outfit | SIL Open Font License | Headlines, body, pills, labels |
-| Landing wordmark | Syne | SIL Open Font License | The large SaathNote mark only |
+| Landing wordmark | Syne | SIL Open Font License | The large CareCue mark only |
 | Hindi and Marathi | Noto Sans Devanagari | SIL Open Font License | Devanagari text, and the fallback after Outfit |
 
 Files are bundled with Fontsource. Tight tracking (`-0.04em` on display type, `-0.05em` on the wordmark) applies only to those Latin display styles. Anything marked `text-indic`, including Hindi or Marathi input, uses `letter-spacing: 0`.

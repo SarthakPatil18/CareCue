@@ -135,7 +135,7 @@ def test_unsupported_and_medical_questions(client, seed_ids):
     assert unsupported["speak_text"] == unsupported["answer_text"]
     assert "one glass" not in unsupported["answer_text"]
     assert medical["information_status"] == "unsupported"
-    assert medical["answer_text"] == "SaathNote records observations and does not recommend treatment."
+    assert medical["answer_text"] == "CareCue records observations and does not recommend treatment."
     assert medical["speak_text"] == medical["answer_text"]
     assert "one hour" not in medical["answer_text"]
     assert medical["observation_ids"] == []

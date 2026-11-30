@@ -1,4 +1,4 @@
-"""SaathNote HTTP service.
+"""CareCue HTTP service.
 
 The browser records speech and turns it into text. This process accepts that
 text. It does not store or transcribe audio.
@@ -43,7 +43,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.engine.dispose()
 
     app = FastAPI(
-        title="SaathNote API",
+        title="CareCue API",
         version=__version__,
         debug=False,
         lifespan=lifespan,
@@ -76,7 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         @app.get("/", include_in_schema=False)
         def root():
             return {
-                "service": "SaathNote",
+                "service": "CareCue",
                 "health": "/health",
                 "docs": "/docs",
                 "api": "/api/v1",
@@ -204,7 +204,7 @@ def health(request: Request):
                 }
             },
         )
-    return {"status": "ok", "database": "ok", "service": "SaathNote"}
+    return {"status": "ok", "database": "ok", "service": "CareCue"}
 
 
 class BodyLimitMiddleware:

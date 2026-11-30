@@ -24,7 +24,7 @@ def _walk(value):
 def test_health_docs_and_seed_directory(client):
     health = client.get("/health")
     assert health.status_code == 200
-    assert health.json() == {"status": "ok", "database": "ok", "service": "SaathNote"}
+    assert health.json() == {"status": "ok", "database": "ok", "service": "CareCue"}
     assert client.get("/docs").status_code == 200
     assert client.get("/openapi.json").status_code == 200
     assert client.get("/").json()["docs"] == "/docs"

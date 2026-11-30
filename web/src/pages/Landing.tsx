@@ -37,7 +37,7 @@ export function Landing() {
   return (
     <main className="landing">
       <div className="landing-screen">
-        <p className="identity">SaathNote</p>
+        <p className="identity">CareCue</p>
         <div className="landing-hero">
           <section className="landing-copy">
             <h1 className="display">
@@ -47,7 +47,7 @@ export function Landing() {
             </h1>
             <p className="lede">Speak your care update. Let the next caregiver start informed.</p>
             <TextLink id="enter" className="pill pill-primary" to="/app">
-              Enter SaathNote
+              Enter CareCue
               <span aria-hidden="true">↗</span>
             </TextLink>
           </section>
@@ -76,7 +76,7 @@ export function Landing() {
           </ol>
         </section>
         <p className="hero-mark" aria-hidden="true">
-          SaathNote
+          CareCue
         </p>
       </div>
       <div className="preview-reserve">

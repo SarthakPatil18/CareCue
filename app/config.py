@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8077
     serve_ui: bool = False
-    app_name: str = "SaathNote"
+    app_name: str = "CareCue"
 
     def origin_list(self) -> list[str]:
         return [item.strip() for item in self.cors_origins.split(",") if item.strip()]

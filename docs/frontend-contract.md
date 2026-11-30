@@ -1,6 +1,6 @@
 # Frontend contract
 
-SaathNote's browser UI captures speech, shows the recognised text, and reads `speak_text` aloud. This document is the contract for that UI. Base URL in local development is `http://127.0.0.1:8077`. Interactive docs are at `/docs`.
+CareCue's browser UI captures speech, shows the recognised text, and reads `speak_text` aloud. This document is the contract for that UI. Base URL in local development is `http://127.0.0.1:8077`. Interactive docs are at `/docs`.
 
 The API never receives audio. Do not add an upload, a recording blob, or a transcription request. If recognition fails, the UI retries in the browser and submits text only after the attendant can see it.
 
@@ -277,8 +277,8 @@ Medical example, for "Should I give her medicine?":
 
 ```json
 {
-  "answer_text": "SaathNote records observations and does not recommend treatment.",
-  "speak_text": "SaathNote records observations and does not recommend treatment.",
+  "answer_text": "CareCue records observations and does not recommend treatment.",
+  "speak_text": "CareCue records observations and does not recommend treatment.",
   "information_status": "unsupported",
   "category": "medical_advice",
   "observation_ids": []
@@ -316,7 +316,7 @@ Questions, instructions, and conditionals come back in `unclassified` with a rea
 `GET /health`
 
 ```json
-{"status": "ok", "database": "ok", "service": "SaathNote"}
+{"status": "ok", "database": "ok", "service": "CareCue"}
 ```
 
 ## Demo reset

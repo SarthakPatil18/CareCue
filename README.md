@@ -1,6 +1,6 @@
-# SaathNote
+# CareCue
 
-SaathNote is a voice-first shift-handover service for home-care attendants. An outgoing attendant speaks observations about an elderly person. This API turns that recognised text into a structured draft, asks a few clarification questions, and saves the handover only after an explicit confirmation of the current revision. An incoming attendant can then ask about the latest confirmed handover.
+CareCue is a voice-first shift-handover service for home-care attendants. An outgoing attendant speaks observations about an elderly person. This API turns that recognised text into a structured draft, asks a few clarification questions, and saves the handover only after an explicit confirmation of the current revision. An incoming attendant can then ask about the latest confirmed handover.
 
 The people in the seed data are fictional. This is a demo backend, not a production healthcare system, and it does not give medical advice.
 
@@ -35,7 +35,7 @@ npm install
 npm run dev
 ```
 
-Open `http://127.0.0.1:4178`. Enter SaathNote, pick a caregiver, and record or type a handover. `npm run build` typechecks and writes `web/dist`. `npm run preview` serves that build on the same port, with the same proxy.
+Open `http://127.0.0.1:4178`. Enter CareCue, pick a caregiver, and record or type a handover. `npm run build` typechecks and writes `web/dist`. `npm run preview` serves that build on the same port, with the same proxy.
 
 `SAATHNOTE_SERVE_UI=true` makes the API serve `web/dist` on the same origin. Leave it false while the Vite dev server is running. Direct `/app` refresh works in both setups.
 

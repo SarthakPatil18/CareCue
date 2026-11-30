@@ -161,7 +161,7 @@ export function toApiError(error: unknown): ApiError {
     0,
     'network',
     'The service could not be reached.',
-    'SaathNote could not reach the service. Try again.',
+    'CareCue could not reach the service. Try again.',
   )
 }
 
@@ -193,7 +193,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       0,
       'network',
       'The service could not be reached.',
-      'SaathNote could not reach the service. Try again.',
+      'CareCue could not reach the service. Try again.',
     )
   }
 
@@ -207,7 +207,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         response.status,
         'invalid_response',
         'The service returned an unreadable response.',
-        'SaathNote got an unreadable response.',
+        'CareCue got an unreadable response.',
       )
     }
   }
